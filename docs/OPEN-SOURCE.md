@@ -10,6 +10,7 @@
 | 可见性 | **public** |
 | 默认分支 | **main** |
 | 发布提交（v1.48.1 快照） | `d8a4e51702fc140599b35bfeef417c6fbab08039` —— `chore: initial public release v1.48.1` |
+| 证据文档提交（本文件） | `d3587ce328d767e92310718b488e744ef4c6c21a` —— `docs: add open-source release record` |
 | 提交者身份 | `JHJack <wan9fei@163.com>` |
 | 提交内容 | **127 个文件 / 3,381,612 字节（约 3.22 MB）** |
 | 许可证 | **MIT License**（版权人 **JHJack**，年份 **2026**），见 [`LICENSE`](../LICENSE) |
@@ -89,7 +90,8 @@ GET /repos/wan9fei/relay-survival/commits/main
   author=JHJack <wan9fei@163.com>     （与本地 git rev-parse HEAD 一致）
 
 GET /repos/wan9fei/relay-survival/git/trees/main?recursive=1
-  167 entries（127 个文件 + 40 个目录）  truncated=False
+  首次推送 167 entries（127 个文件 + 40 个目录）；加入本证据文件后 168 entries（128 个文件）  truncated=False
+  未发现调试日志 / docs/api / 补丁 / 缓存等不应公开的路径（0 处）
 ```
 
 ---
