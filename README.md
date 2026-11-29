@@ -1,8 +1,14 @@
 # 接力生存 · Relay Survival
 
+[![build](https://github.com/wan9fei/relay-survival/actions/workflows/build.yml/badge.svg)](https://github.com/wan9fei/relay-survival/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/wan9fei/relay-survival?label=release)](https://github.com/wan9fei/relay-survival/releases/latest)
+[![license](https://img.shields.io/github/license/wan9fei/relay-survival)](LICENSE)
+
 > Minecraft **26.3**（Fabric）多人**接力生存通关**模组：一队人轮流操控**同一个角色**，在倒计时内完成随机任务赚取时间，最终击败末影龙；Bingo 模式下改为"队伍率先完成 Bingo 卡"。
 
 当前版本 **v1.48.1** ｜ 许可证 **MIT** ｜ Minecraft 26.3 · Fabric Loader ≥ 0.19.5 · Java 25
+
+> **下载**：成品 jar 在 [Releases](https://github.com/wan9fei/relay-survival/releases/latest)（`relay-survival-<版本>.jar`，服务端与客户端都要装）。
 
 *An unofficial Fabric mod for Minecraft 26.3: a team takes turns driving one single character, completing random tasks to buy time before fighting the Ender Dragon. Optional Bingo race mode.*
 
