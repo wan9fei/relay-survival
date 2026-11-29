@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "package": "com.jhjack.relay.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PlayerListMixin",
+    "ServerPlayerChatMixin",
+    "ServerChatPacketMixin",
+    "NetherPortalMixin",
+    "EndPortalMixin",
+    "FirePortalDimensionMixin",
+    "RespawnDimensionMixin",
+    "WaitMarkerPushMixin"
+  ],
+  "client": [
+    "client.GomokuScreenMixin",
+    "client.PlayerInfoSkinMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

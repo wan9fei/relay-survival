@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "relay_survival",
+  "version": "${version}",
+  "name": "Relay Survival",
+  "description": "接力生存通关：多人轮流操纵同一个角色，随机任务与奖惩，HUD 显示任务与剩余时间，目标是击败末影龙。",
+  "authors": [
+    "JHJack"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "icon": "assets/relay_survival/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.jhjack.relay.RelayMod"
+    ],
+    "client": [
+      "com.jhjack.relay.client.RelayClient"
+    ]
+  },
+  "mixins": [
+    "relay-survival.mixins.json",
+    "relay-solid-spectator.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "fabric-api": "*",
+    "minecraft": "~26.3",
+    "java": ">=25"
+  },
+  "suggests": {
+    "yet-another-minecraft-bingo": ">=2.15.1"
+  }
+}

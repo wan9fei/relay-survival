@@ -1,0 +1,18 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.jhjack.relay.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "SolidSpectatorEntityMixin",
+    "SolidSpectatorLivingEntityMixin",
+    "SolidSpectatorPacketMixin"
+  ],
+  "client": [
+    "client.SolidSpectatorPlayerMixin",
+    "client.SolidSpectatorMoveMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

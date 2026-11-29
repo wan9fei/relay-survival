@@ -1,0 +1,84 @@
+plugins {
+    // 26.1 起 MC 不再混淆：必须使用不做 remap 的新插件 net.fabricmc.fabric-loom
+    id 'net.fabricmc.fabric-loom' version '1.18.3'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    // 26.1 起 Minecraft Java 版不再混淆，官方携带参数名，无需任何 mappings，也不需要 remap。
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    // Yet Another Minecraft BINGO 的官方 API（只编译期引用；运行期由 bingo 模组自带的嵌套 jar 提供）。
+    // 没装 bingo 时本模组照常工作：所有调用都走 BingoAdapter 的可用性判断 + 反射加载桥接类。
+    compileOnly files('libs/bingo-api-2.15.1.jar')
+    // Bingo API 是 Kotlin 写的（接口里有 kotlin.jvm.internal.markers.KMappedMarker），
+    // 编译期需要 Kotlin 标准库；运行期由 fabric-language-kotlin 提供，不会打进本模组。
+    compileOnly files('libs/kotlin-stdlib-2.4.21.jar')
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testImplementation files('libs/bingo-api-2.15.1.jar', 'libs/kotlin-stdlib-2.4.21.jar')
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+loom {
+    runs {
+        server {
+            server()
+            runDir "run/server"
+            vmArg '-Dmixin.debug.verbose=true'
+        }
+        client {
+            client()
+            runDir "run/client"
+        }
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.encoding = 'UTF-8'
+    it.options.release = 25
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+    manifest {
+        attributes(
+            'Implementation-Title': 'Relay Survival',
+            'Implementation-Version': project.version
+        )
+    }
+}
+
+// 方便离线小工具（docs/TaskDump.java）拿到完整运行期 classpath：gradlew -q printRuntimeClasspath
+tasks.register('printRuntimeClasspath') {
+    doLast {
+        println sourceSets.main.runtimeClasspath.asPath
+    }
+}

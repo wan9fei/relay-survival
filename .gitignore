@@ -1,0 +1,35 @@
+# ---- Gradle / 构建产物 ----
+build/
+run/
+.gradle/
+release/
+
+# ---- 本地日志（不含任何服务器/本机调试记录） ----
+logs/
+*.log
+*-log-*.txt
+build-log*.txt
+server-log*.txt
+client-log*.txt
+
+# ---- 临时补丁 / 草稿 ----
+*.patch
+*.rej
+*.orig
+
+# ---- 本机 API 转储与本地辅助脚本（含本机绝对路径，不入库） ----
+docs/api/
+docs/dump/
+docs/dump-api*.ps1
+docs/sig.ps1
+
+# ---- Python ----
+__pycache__/
+*.pyc
+
+# ---- 操作系统 / IDE ----
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/

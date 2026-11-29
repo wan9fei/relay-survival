@@ -1,0 +1,36 @@
+# NOTICE / 第三方声明
+
+本仓库（Relay Survival，以下简称"本模组"）以 **MIT License** 发布，详见 [LICENSE](LICENSE)。
+
+## Minecraft / Mojang
+
+本模组是 Minecraft Java 版的第三方模组，**与 Mojang Studios / Microsoft 无任何隶属或赞助关系**。
+
+- "Minecraft"、"Mojang" 及相关名称、标识是 Mojang Synergies AB / Microsoft 的商标；
+- 游戏本体、游戏资产（纹理、模型、音效、语言文件、注册表数据等）的版权归 Mojang Studios / Microsoft 所有；
+- 本仓库**不包含** Minecraft 游戏本体或游戏资产文件。仓库中的 `src/main/resources` 只包含本模组自己注册的数据（维度定义、物品标签、HUD 图标与一张玩家皮肤纹理）。
+- 运行本模组需要用户自行持有合法的 Minecraft 游戏副本。
+
+## Fabric
+
+- [Fabric Loader](https://fabricmc.net/) 与 [Fabric API](https://github.com/FabricMC/fabric) 版权归 FabricMC 及其贡献者所有，按 Apache License 2.0 发布。
+- 本模组以运行时依赖方式使用 Fabric API，不打包、不复制其代码。
+
+## Yet Another Minecraft BINGO（可选联动）
+
+- [Yet Another Minecraft BINGO](https://gitlab.com/horrificdev/bingo/)（作者 fennifith）与本模组为**可选的运行时联动**：仅当服务器安装该模组，本模组的 Bingo 竞速模式才可用。
+- `libs/bingo-api-2.15.1.jar` 是该模组官方 API 子模组的**未修改上游构建产物**，以 **LGPL-3.0-only** 发布，版权归原作者所有；对应源码见 <https://gitlab.com/horrificdev/bingo/>，许可证全文见 `libs/LICENSE-bingo-api-LGPL-3.0.txt`。
+- 该 jar 仅为**编译期依赖（compileOnly）**，**不会被打进**本模组发布的 jar，也不随本模组运行时分发。
+- 若原作者对本仓库内的编译期副本有异议，可移除 `libs/bingo-api-2.15.1.jar` 并在本地按 `docs/bingo模式.md` 说明自行提供，本模组源码不受影响。
+
+## Kotlin Standard Library
+
+- `libs/kotlin-stdlib-2.4.21.jar` 同为**编译期依赖副本（未修改上游构建产物）**，版权归 JetBrains s.r.o. 所有，以 **Apache-2.0** 发布，许可证全文见 `libs/LICENSE-kotlin-stdlib-Apache-2.0.txt`；不随本模组运行时分发。
+
+## 玩家皮肤纹理（可选功能）
+
+- `src/main/resources/assets/relay_survival/textures/skin/dream.png` 仅用于客户端可选外观功能（"通关者皮肤显示为 Dream"）：通关者在本队客户端上显示为该玩家皮肤。该皮肤纹理的权利归其原始作者/所有者；如权利人要求，可删除该文件并关闭对应开关，功能不受影响。
+
+## 中文文档与设计稿
+
+`docs/` 下的中文设计文档由本仓库作者撰写，按 MIT License 一并发布。其中引用的对局时间/回合数据为匿名化处理后的开发期测试记录。
