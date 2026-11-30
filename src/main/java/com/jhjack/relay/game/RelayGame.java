@@ -2639,6 +2639,7 @@ public final class RelayGame {
         if (allSolo) {
             for (ServerPlayer p : onlinePlayers()) {
                 RelaySupport.playSound(p, net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING, 0.9f, 1.1f);
+                CountdownCue.playGameStartSound(p);
             }
             for (RelayRuntime rt : runtimes) {
                 rt.startFirstTurn();
@@ -2664,7 +2665,10 @@ public final class RelayGame {
         int secondsLeft = (startCountdownTicks + 19) / 20;
         if (secondsLeft != startCountdownLastSecond && secondsLeft > 0) {
             startCountdownLastSecond = secondsLeft;
-            for (ServerPlayer p : onlinePlayers()) CountdownCue.play(p, secondsLeft, "开局");
+            for (ServerPlayer p : onlinePlayers()) {
+                CountdownCue.play(p, secondsLeft, "开局");
+                CountdownCue.showStartTitle(p, secondsLeft);
+            }
             RelayNetworking.broadcastHud();
         }
         if (--startCountdownTicks > 0) {
@@ -2672,6 +2676,7 @@ public final class RelayGame {
         }
         for (ServerPlayer p : onlinePlayers()) {
             RelaySupport.playSound(p, net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL, 1.0f, 1.2f);
+            CountdownCue.playGameStartSound(p);
         }
         for (RelayRuntime rt : runtimes) {
             rt.startFirstTurn();

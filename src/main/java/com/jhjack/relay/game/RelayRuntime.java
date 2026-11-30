@@ -1775,7 +1775,19 @@ public final class RelayRuntime {
         int secondsLeft = (countdownTicks + 19) / 20;
         if (secondsLeft != countdownLastSecond && secondsLeft > 0) {
             countdownLastSecond = secondsLeft;
-            CountdownCue.play(currentRunner(), secondsLeft, "开局");
+            List<ServerPlayer> targets = cueTargets();
+            if (targets.isEmpty()) {
+                ServerPlayer runner = currentRunner();
+                if (runner != null) {
+                    CountdownCue.play(runner, secondsLeft, "开局");
+                    CountdownCue.showStartTitle(runner, secondsLeft);
+                }
+            } else {
+                for (ServerPlayer target : targets) {
+                    CountdownCue.play(target, secondsLeft, "开局");
+                    CountdownCue.showStartTitle(target, secondsLeft);
+                }
+            }
         }
         if (--countdownTicks > 0) {
             return;
@@ -1784,6 +1796,9 @@ public final class RelayRuntime {
         ServerPlayer starter = currentRunner();
         if (starter != null) {
             RelaySupport.playSound(starter, net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL, 1.0f, 1.2f);
+        }
+        for (ServerPlayer member : onlineMembers()) {
+            CountdownCue.playGameStartSound(member);
         }
         phase = Phase.RUNNING;
         startTurn();

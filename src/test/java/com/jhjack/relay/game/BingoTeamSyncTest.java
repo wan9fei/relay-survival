@@ -79,4 +79,16 @@ class BingoTeamSyncTest {
         assertFalse(SoloHudPolicy.showDimensionTimer(0, 6000));
         assertTrue(SoloHudPolicy.hideRelayTimer(0, false));
     }
+
+    @Test
+    void countdownStartTitleShowsBoldArabicNumerals() {
+        for (int s = 1; s <= 5; s++) {
+            var comp = CountdownCue.startTitleComponent(s);
+            assertEquals(String.valueOf(s), comp.getString());
+            assertTrue(comp.getStyle().isBold());
+            assertTrue(CountdownClock.audible(s));
+        }
+        assertFalse(CountdownClock.audible(0));
+        assertFalse(CountdownClock.audible(6));
+    }
 }
