@@ -4991,6 +4991,7 @@ public final class RelayGame {
         // 旁观者第二态：告诉客户端"要不要把 noPhysics 保持为 false"
         data.solidSpectator = RelayConfig.get().solidSpectatorEnabled
                 && isSolidSpectator(player.getUUID());
+        data.hotbarPrefEditable = HotbarPreferenceManager.canEdit(player);
         // Dream 皮肤：只认"通关队当前接力者"（v1.40.9）
         data.dreamSkinTarget = dreamSkinTargetId();
         // 单人队没有接力轮转；仅 gameplay 正在提供切维时钟时占用原接力计时位。

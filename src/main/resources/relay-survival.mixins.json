@@ -10,7 +10,8 @@
     "EndPortalMixin",
     "FirePortalDimensionMixin",
     "RespawnDimensionMixin",
-    "WaitMarkerPushMixin"
+    "WaitMarkerPushMixin",
+    "SpectatorInventoryClickMixin"
   ],
   "client": [
     "client.GomokuScreenMixin",

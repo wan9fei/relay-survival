@@ -30,6 +30,8 @@ public class RelayConfig {
     public int maxBonusForNextTurnSeconds = 180;
     /** 交接时是否把背包/装备交给下一位（共享角色模式）。 */
     public boolean handoverInventory = true;
+    /** 快捷栏偏好（v1.48.2）：下一位接力者处于旁观时，允许按 E 预调整物品栏顺序并于交接时应用。 */
+    public boolean hotbarPreferenceEnabled = true;
     /** 交接时是否把经验等级交给下一位。 */
     public boolean handoverXp = true;
     /** 交接时把下一位传送到交接点（同维度）。 */
@@ -63,7 +65,7 @@ public class RelayConfig {
      * <p>每次增删 {@link #respawnCfg()} 里的项都要 +1。客户端与它不一致时会提示"版本不匹配"，
      * 免得因为索引错位而把设置显示成默认值（这是"重开界面回退默认值"的常见来源：两端版本不一样）。
      */
-    public static final int SETUP_CFG_VERSION = 48;
+    public static final int SETUP_CFG_VERSION = 49;
     /** 任务缩放的基准回合时长（秒）：以 10min 为基准，x min 的回合按 x/10 缩放任务。 */
     public int taskScaleReferenceSeconds = 600;
     /** 是否按回合时长缩放任务（数量/时限/加时/惩罚）。 */
@@ -351,7 +353,9 @@ public class RelayConfig {
                 + "," + (spectatorLeashEnabled ? 1 : 0) + "," + spectatorLeashRadius
                 // 第 28–31 项：Bingo 专属项（设置界面不发送，保持服务端原值）
                 + "," + bingoAbortIfNotStartedSeconds
-                + "," + (bingoFakeMotionPump ? 1 : 0) + "," + bingoFakeMotionSeconds + "," + bingoForceStartSeconds;
+                + "," + (bingoFakeMotionPump ? 1 : 0) + "," + bingoFakeMotionSeconds + "," + bingoForceStartSeconds
+                // 第 32 项（v1.48.2）：快捷栏偏好开关
+                + "," + (hotbarPreferenceEnabled ? 1 : 0);
     }
 
     /** 解析 {@link #respawnCfg()} 并写回字段（容错：解析不了的项保持原值）。 */
@@ -366,7 +370,7 @@ public class RelayConfig {
         if (packed.startsWith("#v") && comma > 0) {
             body = packed.substring(comma + 1);
         }
-        String[] parts = body.split(",");
+        String[] parts = body.split(",", -1);
         try {
             if (parts.length > 0) {
                 infectionRespawnBaseSeconds = Math.max(0, Math.min(600, Integer.parseInt(parts[0].trim())));
@@ -465,19 +469,23 @@ public class RelayConfig {
                         Integer.parseInt(parts[27].trim())));
             }
             // 第 29 项（v1.42.4）：Bingo 开局超时秒数（0 = 永不取消）
-            if (parts.length > 28) {
+            if (parts.length > 28 && !parts[28].trim().isEmpty()) {
                 bingoAbortIfNotStartedSeconds = Math.max(0, Math.min(300, Integer.parseInt(parts[28].trim())));
             }
             // 第 30/31 项（v1.42.6）：假人补移动包开关与持续时间
-            if (parts.length > 29) {
+            if (parts.length > 29 && !parts[29].trim().isEmpty()) {
                 bingoFakeMotionPump = !"0".equals(parts[29].trim());
             }
-            if (parts.length > 30) {
+            if (parts.length > 30 && !parts[30].trim().isEmpty()) {
                 bingoFakeMotionSeconds = Math.max(0, Math.min(600, Integer.parseInt(parts[30].trim())));
             }
             // 第 32 项（v1.43.2）：Bingo 开局硬超时
-            if (parts.length > 31) {
+            if (parts.length > 31 && !parts[31].trim().isEmpty()) {
                 bingoForceStartSeconds = Math.max(0, Math.min(120, Integer.parseInt(parts[31].trim())));
+            }
+            // 第 33 项（v1.48.2）：快捷栏偏好开关
+            if (parts.length > 32 && !parts[32].trim().isEmpty()) {
+                hotbarPreferenceEnabled = !"0".equals(parts[32].trim());
             }
         } catch (NumberFormatException e) {
             RelayMod.LOGGER.warn("[RelaySurvival] 重生参数解析失败：{}", packed);

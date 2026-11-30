@@ -1875,7 +1875,7 @@ public final class RelayRuntime {
         lastTickPos = runner != null ? runner.position() : null;
     }
 
-    private ServerPlayer peekNextRunner() {
+    public ServerPlayer peekNextRunner() {
         if (server == null || order.isEmpty()) {
             return null;
         }
@@ -1953,15 +1953,20 @@ public final class RelayRuntime {
         // v1.41.9：判据改成"是不是感染队"，不再借 tasksEnabled 推断（否则关掉任务系统就会误判）。
         boolean bodyMode = bodyCount > 1 && isInfectionSide();
         if (bodyMode) {
+            HotbarPreferenceManager.clearForTeam(this);
             // 什么都不传；位置由 applyBodies()/rotateBodyControllers() 负责
         } else if (snap != null && (prev == null || !prev.getUUID().equals(next.getUUID()))) {
+            snap = HotbarPreferenceManager.applyOnHandover(this, prev, next, snap);
             ServerPlayer source = server != null ? server.getPlayerList().getPlayer(snap.playerId()) : null;
             boolean sourceOnline = source != null;
             grantCharacter(next, snap, sourceOnline);
             handoverPos = snap.pos();
             handoverDim = snap.dim();
-        } else if (prev != null && config.teleportNextToHandover) {
-            RelaySupport.teleport(next, prev.level(), prev.position());
+        } else {
+            HotbarPreferenceManager.clearForTeam(this);
+            if (prev != null && config.teleportNextToHandover) {
+                RelaySupport.teleport(next, prev.level(), prev.position());
+            }
         }
         outgoingSnapshot = null;
 

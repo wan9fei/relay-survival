@@ -58,6 +58,8 @@ public class HudData {
     public boolean solidSpectator;
     public String nextName = "";
     public String nextUuid = "";
+    /** 当前玩家（作为下一棒旁观者）是否允许按 E 预调整物品栏顺序作为交接偏好。 */
+    public boolean hotbarPrefEditable;
 
     // ---- 针对"看到这块 HUD 的这名玩家"的信息 ----
     /** 距离轮到自己还剩几名玩家（-1 = 不在队列）。 */

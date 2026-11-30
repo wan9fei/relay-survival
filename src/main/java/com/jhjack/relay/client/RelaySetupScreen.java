@@ -83,6 +83,8 @@ public class RelaySetupScreen extends Screen {
     /** Bingo 模式的两个开关（v1.42.0）。 */
     private boolean bingoAutoStart = true;
     private boolean bingoEndWhenFirstWin = true;
+    /** 快捷栏偏好开关（v1.48.2）：允许下一位接力者在旁观时按 E 预调整物品栏顺序。 */
+    private boolean hotbarPreference = true;
 
     /** 滚动偏移与内容总高（内容高度在 init 里更新）。 */
     private int scroll;
@@ -162,7 +164,7 @@ public class RelaySetupScreen extends Screen {
                 body = body.substring(comma + 1);
             }
         }
-        String[] parts = body.isEmpty() ? new String[0] : body.split(",");
+        String[] parts = body.isEmpty() ? new String[0] : body.split(",", -1);
         try {
             if (parts.length > 0) {
                 respawnBaseSeconds = Integer.parseInt(parts[0].trim());
@@ -251,6 +253,9 @@ public class RelaySetupScreen extends Screen {
             if (parts.length > 27) {
                 leashRadius = Integer.parseInt(parts[27].trim());
             }
+            if (parts.length > 32 && !parts[32].trim().isEmpty()) {
+                hotbarPreference = !"0".equals(parts[32].trim());
+            }
         } catch (NumberFormatException ignored) {
             // 解析不了就用默认值
         }
@@ -274,7 +279,9 @@ public class RelaySetupScreen extends Screen {
                 // 第 26 项（v1.47.0）：Bingo 轮换补给轮数；之后的 Bingo 专属项服务端保持原值
                 + "," + bingoSupplyRounds
                 // 第 27–28 项（v1.48.0）：旁观牵引开关 / 距离（256 = 无上限）
-                + "," + (spectatorLeachOn ? 1 : 0) + "," + leashRadius;
+                + "," + (spectatorLeachOn ? 1 : 0) + "," + leashRadius
+                // 跳过第 29–32 项（Bingo 服务端专属），第 33 项 = 快捷栏偏好（v1.48.2）
+                + ",,,,," + (hotbarPreference ? 1 : 0);
     }
 
     /**
@@ -304,6 +311,7 @@ public class RelaySetupScreen extends Screen {
                 + " bingoSupplyRounds=" + bingoSupplyRounds + " bingoAutoStart=" + bingoAutoStart
                 + " bingoEndWhenFirstWin=" + bingoEndWhenFirstWin
                 + " spectatorLeashOn=" + spectatorLeachOn + " leashRadius=" + leashRadius
+                + " hotbarPreference=" + hotbarPreference
                 + " elytraReward=" + elytraReward;
     }
 
@@ -494,6 +502,14 @@ public class RelaySetupScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal(
                 "旁观玩家牵引至生存玩家：" + (spectatorLeachOn ? "是" : "否")), b -> {
             spectatorLeachOn = !spectatorLeachOn;
+            rebuildWidgets();
+        }).bounds(cx - w / 2, y, w, 20).build());
+        y += ROW_H + ROW_GAP + 4;
+
+        // 快捷栏偏好（v1.48.2）：下一棒旁观者可按 E 预调整物品栏顺序
+        addRenderableWidget(Button.builder(Component.literal(
+                "快捷栏偏好（下一棒可预调物品栏）：" + (hotbarPreference ? "是" : "否")), b -> {
+            hotbarPreference = !hotbarPreference;
             rebuildWidgets();
         }).bounds(cx - w / 2, y, w, 20).build());
         y += ROW_H + ROW_GAP + 4;

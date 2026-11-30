@@ -228,6 +228,15 @@ public final class RelayCommand {
                                 .executes(ctx -> bingo(ctx,
                                         IntegerArgumentType.getInteger(ctx, "teams")))))
                 .then(Commands.literal("settings").executes(RelayCommand::settings))
+                .then(Commands.literal("hotbarpref")
+                        .executes(ctx -> {
+                            boolean on = RelayConfig.get().hotbarPreferenceEnabled;
+                            ctx.getSource().sendSuccess(() -> Component.literal(
+                                    "快捷栏偏好：" + (on ? "已开启（下一棒旁观者可按 E 预调整物品栏）" : "已关闭")), false);
+                            return 1;
+                        })
+                        .then(Commands.literal("on").executes(ctx -> setHotbarPreference(ctx, true)))
+                        .then(Commands.literal("off").executes(ctx -> setHotbarPreference(ctx, false))))
                 .then(Commands.literal("kit")
                         .then(Commands.literal("load").executes(ctx -> kit(ctx, true)))
                         .then(Commands.literal("save").executes(ctx -> kit(ctx, false))))
@@ -396,6 +405,20 @@ public final class RelayCommand {
                         .then(Commands.literal("bingo").executes(RelayCommand::debugBingo))
                         .then(Commands.literal("bingomotion").executes(RelayCommand::debugBingoMotion))
                         .then(Commands.literal("respawninfo").executes(RelayCommand::debugRespawnInfo))
+                        .then(Commands.literal("hotbarpref")
+                                .executes(ctx -> {
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "[快捷栏偏好] " + com.jhjack.relay.game.HotbarPreferenceManager.describeStatus()), false);
+                                    return 1;
+                                })
+                                .then(Commands.literal("test").executes(ctx -> {
+                                    String result = com.jhjack.relay.game.HotbarPreferenceManager.runLiveSelfTest(
+                                            ctx.getSource().getServer());
+                                    com.jhjack.relay.RelayMod.LOGGER.info("[RelaySurvival][hotbarPrefTest] {}", result);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(
+                                            "[hotbarPrefTest] " + result), false);
+                                    return result.startsWith("PASS") ? 1 : 0;
+                                })))
                         .then(Commands.literal("solid")
                                 .executes(ctx -> debugSolid(ctx, "auto"))
                                 .then(Commands.literal("on").executes(ctx -> debugSolid(ctx, "on")))
@@ -642,6 +665,20 @@ public final class RelayCommand {
         }
         com.jhjack.relay.net.RelayNetworking.openSetup(source);
         ctx.getSource().sendSuccess(() -> Component.literal("已打开「接力设置」界面（保存后会写入配置文件）"), false);
+        return 1;
+    }
+
+    /** /relay hotbarpref on|off：开关「快捷栏偏好」（下一棒可预调物品栏顺序）。 */
+    private static int setHotbarPreference(CommandContext<CommandSourceStack> ctx, boolean enabled) {
+        RelayConfig cfg = RelayConfig.get();
+        cfg.hotbarPreferenceEnabled = enabled;
+        cfg.save();
+        if (!enabled) {
+            com.jhjack.relay.game.HotbarPreferenceManager.reset();
+        }
+        com.jhjack.relay.net.RelayNetworking.broadcastHud();
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "快捷栏偏好已" + (enabled ? "开启：下一位接力者（旁观时）可按 E 预调整物品栏顺序" : "关闭")), true);
         return 1;
     }
 

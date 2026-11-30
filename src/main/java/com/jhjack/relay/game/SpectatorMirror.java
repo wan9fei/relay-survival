@@ -45,6 +45,7 @@ public final class SpectatorMirror {
         SAVED.clear();
         LAST_SENT.clear();
         tickCounter = 0;
+        HotbarPreferenceManager.reset();
     }
 
     /** 整局 tick（由 RelayGame 调用）。 */
@@ -115,6 +116,17 @@ public final class SpectatorMirror {
 
     private static void mirror(ServerPlayer spectator, ServerPlayer runner) {
         try {
+            HotbarPreferenceManager.MirrorResult pref = HotbarPreferenceManager.computeMirror(spectator, runner);
+            if (pref.kind() == HotbarPreferenceManager.MirrorResult.Kind.SKIP) {
+                return;
+            }
+            if (pref.kind() == HotbarPreferenceManager.MirrorResult.Kind.SYNC && pref.items() != null) {
+                SAVED.computeIfAbsent(spectator.getUUID(), ignored -> snapshot(spectator));
+                applyListToInventory(pref.items(), spectator, runner.getInventory().getSelectedSlot());
+                LAST_SENT.put(spectator.getUUID(), snapshot(spectator));
+                broadcast(spectator);
+                return;
+            }
             List<ItemStack> last = LAST_SENT.get(spectator.getUUID());
             if (last != null && same(last, spectator) && same(last, runner) && spectator.getInventory().getSelectedSlot() == runner.getInventory().getSelectedSlot()) {
                 return;     // 上次同步之后双方都没变 → 不发包
@@ -126,6 +138,25 @@ public final class SpectatorMirror {
         } catch (Throwable t) {
             RelayMod.LOGGER.warn("[RelaySurvival] 同步旁观者物品栏失败", t);
         }
+    }
+
+    /** 旁观者通过快捷栏偏好调整自己镜像背包后，同步刷新 {@link #LAST_SENT} 缓存，避免下一 tick 误判重传。 */
+    public static void recordProjectionCache(ServerPlayer spectator, List<ItemStack> items) {
+        if (spectator == null || items == null) {
+            return;
+        }
+        SAVED.computeIfAbsent(spectator.getUUID(), ignored -> snapshot(spectator));
+        LAST_SENT.put(spectator.getUUID(), snapshot(spectator));
+    }
+
+    private static void applyListToInventory(List<ItemStack> src, ServerPlayer to, int selectedSlot) {
+        var dst = to.getInventory();
+        int size = Math.min(src.size(), dst.getContainerSize());
+        for (int i = 0; i < size; i++) {
+            dst.setItem(i, src.get(i).copy());
+        }
+        int clamped = Math.max(0, Math.min(8, selectedSlot));
+        dst.setSelectedSlot(clamped);
     }
 
     private static void copyInventory(ServerPlayer from, ServerPlayer to) {
@@ -195,6 +226,7 @@ public final class SpectatorMirror {
         }
         List<ItemStack> saved = SAVED.remove(player.getUUID());
         LAST_SENT.remove(player.getUUID());
+        HotbarPreferenceManager.clearPlayer(player.getUUID());
         if (saved == null) {
             return false;
         }
@@ -214,6 +246,9 @@ public final class SpectatorMirror {
     private static void forget(ServerPlayer player) {
         SAVED.remove(player.getUUID());
         LAST_SENT.remove(player.getUUID());
+        if (player != null) {
+            HotbarPreferenceManager.clearPlayer(player.getUUID());
+        }
     }
 
     /** 整局结束：除了"最后那位接力者"，其它人的物品栏都还原回去。 */

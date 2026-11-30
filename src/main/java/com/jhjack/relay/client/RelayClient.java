@@ -142,8 +142,39 @@ public class RelayClient implements ClientModInitializer {
                 net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterExtract(screen)
                         .register((s, graphics, mouseX, mouseY, partialTick) ->
                                 drawDeathRespawnHint(client, graphics));
+            } else if (screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) {
+                net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterExtract(screen)
+                        .register((s, graphics, mouseX, mouseY, partialTick) ->
+                                drawSpectatorInventoryHint(client, graphics));
             }
         });
+    }
+
+    /** 旁观者按 E 打开物品栏时显示「可否作为下一棒预调偏好」提示。 */
+    private static void drawSpectatorInventoryHint(net.minecraft.client.Minecraft client,
+                                                   net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
+        try {
+            if (client.player == null || !client.player.isSpectator()) {
+                return;
+            }
+            HudData data = hud;
+            if (data == null || !data.active || data.hideTimer) {
+                return;
+            }
+            boolean editable = data.hotbarPrefEditable;
+            net.minecraft.network.chat.Component text = net.minecraft.network.chat.Component.literal(
+                    editable
+                            ? "★ 你是下一棒：可直接整理物品栏作为交接偏好（不支持丢弃/合成）"
+                            : "只读镜像：成为下一位接力者且开启「快捷栏偏好」时可预调顺序");
+            var font = client.font;
+            int cx = client.getWindow().getGuiScaledWidth() / 2;
+            int cy = 6;
+            int width = font.width(text);
+            int color = editable ? 0xFF55FF55 : 0xFFBBBBBB;
+            graphics.fill(cx - width / 2 - 5, cy - 3, cx + width / 2 + 5, cy + 10, 0x99000000);
+            graphics.text(font, text, cx - width / 2, cy, color, true);
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 在死亡界面中央下方画"重生倒计时 N 秒"。 */
