@@ -1995,10 +1995,20 @@ public final class RelayRuntime {
         // 交接时把"仇恨还在交出方身上"的怪转给接手方（否则下一位一接手就被一群怪追着上一位打）
         transferMobAggro(prev, next);
         endWarningSecond = -1;
-        // 接手提示音：只给交出方与接手方
+        // 接手提示音：只给交出方与接手方；同时在交接点播放幻术师分身音效（带距离衰减）
         RelaySupport.playSound(next, net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL, 1.0f, 1.2f);
         if (prev != null && !prev.getUUID().equals(next.getUUID())) {
             RelaySupport.playSound(prev, net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL, 0.6f, 0.9f);
+        }
+        if (!bodyMode && next != null && (prev == null || !prev.getUUID().equals(next.getUUID()))) {
+            ServerLevel soundLevel = handoverDim != null && server != null ? server.getLevel(handoverDim) : null;
+            if (soundLevel == null) {
+                soundLevel = next.level();
+            }
+            Vec3 soundPos = handoverPos != null && soundLevel == next.level() ? handoverPos : next.position();
+            RelaySupport.playWorldSound(soundLevel, soundPos,
+                    net.minecraft.sounds.SoundEvents.ILLUSIONER_MIRROR_MOVE,
+                    net.minecraft.sounds.SoundSource.PLAYERS, 1.2f, 1.0f);
         }
         broadcastTeam(Component.literal("接力棒交给 " + next.getName().getString())
                 .withStyle(ChatFormatting.LIGHT_PURPLE));
@@ -2288,6 +2298,17 @@ public final class RelayRuntime {
         }
         applyGameModes();
         if (who.length() > 0) {
+            for (InfectedBody body : bodies) {
+                if (body.isDead()) {
+                    continue;
+                }
+                ServerPlayer bp = playerOf(body.controller);
+                if (bp != null) {
+                    RelaySupport.playWorldSound(bp.level(), bp.position(),
+                            net.minecraft.sounds.SoundEvents.ILLUSIONER_MIRROR_MOVE,
+                            net.minecraft.sounds.SoundSource.PLAYERS, 1.2f, 1.0f);
+                }
+            }
             // 面向全体（尤其是通关队）：不要"谁换到哪"的细节，只报"当前在场的感染者是谁"
             StringBuilder roster = new StringBuilder();
             for (InfectedBody body : bodies) {

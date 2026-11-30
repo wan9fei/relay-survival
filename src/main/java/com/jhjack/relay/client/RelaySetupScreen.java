@@ -1,28 +1,58 @@
 package com.jhjack.relay.client;
 
+import com.jhjack.relay.RelayConfig;
 import com.jhjack.relay.net.RelaySetupApplyPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
 /**
- * 接力设置界面（{@code /relay settings}）：模式、回合时间、感染模式参数、任务缩放。
+ * 接力设置界面（{@code /relay settings}）：采用类似 Jade / Malilib 的「二级分栏 + 固定顶底栏 + 搜索过滤」排布。
  *
- * <p>内容较长，因此**整体可滚动**：鼠标滚轮或拖动右侧滚动条；标题固定在最上方，正文与按钮随滚动移动。
+ * <p>结构：
+ * <ul>
+ *   <li>顶部固定栏：标题、当前模式概要、配置版本提示、关键词搜索框；</li>
+ *   <li>左侧一级分类栏：基础规则 / 旁观与偏好 / 掉落与保护 / 感染模式 / 奖励系统 / Bingo 竞速 / 全部设置；</li>
+ *   <li>右侧二级内容区（可滚动并裁剪越界控件）：按二级子标题分组显示对应设置项；</li>
+ *   <li>底部固定操作栏：保存并开始 / 仅保存 / 取消（无需滚到底即可随时保存）。</li>
+ * </ul>
  */
 public class RelaySetupScreen extends Screen {
 
-    private static final int WIDTH = 240;
-    private static final int ROW_H = 22;
-    private static final int ROW_GAP = 4;
-    private static final int HEADER = 46;
+    private static final int ROW_H = 20;
+    private static final int ROW_GAP = 5;
+    private static final int HEADER = 48;
+    private static final int FOOTER = 34;
 
-    /** 0=普通通关 1=挑战赛 2=感染模式 */
+    private enum Category {
+        ALL("全部设置", 0xFFFFD24A),
+        GENERAL("基础规则", 0xFF55FFAA),
+        SPECTATOR("旁观与偏好", 0xFF55CCFF),
+        DEATH("掉落与保护", 0xFFFFAA55),
+        INFECTION("感染模式", 0xFFFF6666),
+        REWARDS("奖励系统", 0xFFEE88FF),
+        BINGO("Bingo 竞速", 0xFF66EE66);
+
+        final String label;
+        final int accent;
+
+        Category(String label, int accent) {
+            this.label = label;
+            this.accent = accent;
+        }
+    }
+
+    /** 0=普通通关 1=挑战赛 2=感染模式 3=Bingo */
     private int mode;
     private int teams = 2;
     private int minutes = 10;
@@ -35,7 +65,7 @@ public class RelaySetupScreen extends Screen {
     private int rewardExpireMinutes = 10;
     private int rewardKillCooldownMinutes = 5;
     private int rewardTimeBonusSeconds = 60;
-    /** 感染模式重生冷却：基础秒数 / x 上限 / x 衰减距离 / 通关者重生等待. */
+    /** 感染模式重生冷却：基础秒数 / x 上限 / x 衰减距离 / 通关者重生等待。 */
     private int respawnBaseSeconds = 60;
     private int respawnMaxBonus = 120;
     private int respawnRangeBlocks = 200;
@@ -83,14 +113,28 @@ public class RelaySetupScreen extends Screen {
     /** Bingo 模式的两个开关（v1.42.0）。 */
     private boolean bingoAutoStart = true;
     private boolean bingoEndWhenFirstWin = true;
-    /** 快捷栏偏好开关（v1.48.2）：允许下一位接力者在旁观时按 E 预调整物品栏顺序。 */
+    /** 快捷栏偏好开关（v1.49.0）：允许下一位接力者在旁观时按 E 预调整物品栏顺序。 */
     private boolean hotbarPreference = true;
 
-    /** 滚动偏移与内容总高（内容高度在 init 里更新）。 */
+    /** 一级分类选择与搜索过滤状态。 */
+    private Category selectedCategory = Category.GENERAL;
+    private String searchQuery = "";
+    private EditBox searchBox;
+    private boolean keepSearchFocus;
+
+    /** 滚动状态。 */
     private int scroll;
     private int contentHeight;
-    /** 拖动滚动条状态。 */
     private boolean draggingBar;
+
+    /** 右侧滚动区控件清单（仅这部分参与滚出视口裁剪，顶部/左侧/底部固定栏不参与裁剪）。 */
+    private final List<AbstractWidget> scrollWidgets = new ArrayList<>();
+    private final List<String> sectionTitles = new ArrayList<>();
+    private final List<Integer> sectionYs = new ArrayList<>();
+    private final List<CategoryButtonRef> categoryRefs = new ArrayList<>();
+
+    private record CategoryButtonRef(Category category, int x, int y, int w, int h) {
+    }
 
     public RelaySetupScreen() {
         super(Component.literal("接力设置"));
@@ -130,9 +174,6 @@ public class RelaySetupScreen extends Screen {
         this.elytraReward = elytraReward;
     }
 
-    /**
-     * 带「配置串版本」的构造（v1.48.0）：两端版本不一致时界面会提示，避免把设置显示成错值。
-     */
     public RelaySetupScreen(int mode, int teams, int minutes, int infectionMinutes,
                             int infectionHealth, boolean scaleTasks, int rewardTimeChance,
                             int rewardItemChance, int rewardExpireMinutes,
@@ -152,7 +193,6 @@ public class RelaySetupScreen extends Screen {
         this(mode, teams, minutes, infectionMinutes, infectionHealth, scaleTasks, rewardTimeChance,
                 rewardItemChance, rewardExpireMinutes, rewardKillCooldownMinutes, rewardTimeBonusSeconds);
         String body = respawnCfg == null ? "" : respawnCfg;
-        // v1.48.1：剥离版本前缀 `#v<版本>,`（旧服务端发的串没有前缀，直接解析；双端兼容）
         if (body.startsWith("#v")) {
             int comma = body.indexOf(',');
             if (comma > 2) {
@@ -166,105 +206,99 @@ public class RelaySetupScreen extends Screen {
         }
         String[] parts = body.isEmpty() ? new String[0] : body.split(",", -1);
         try {
-            if (parts.length > 0) {
+            if (parts.length > 0 && !parts[0].trim().isEmpty()) {
                 respawnBaseSeconds = Integer.parseInt(parts[0].trim());
             }
-            if (parts.length > 1) {
+            if (parts.length > 1 && !parts[1].trim().isEmpty()) {
                 respawnMaxBonus = Integer.parseInt(parts[1].trim());
             }
-            if (parts.length > 2) {
+            if (parts.length > 2 && !parts[2].trim().isEmpty()) {
                 respawnRangeBlocks = Integer.parseInt(parts[2].trim());
             }
-            if (parts.length > 3) {
+            if (parts.length > 3 && !parts[3].trim().isEmpty()) {
                 clearRespawnDelaySeconds = Integer.parseInt(parts[3].trim());
             }
-            // 第 5–10 项：躯体数 / 动态血量 p,q,x / 掉落 x,y
-            if (parts.length > 4) {
+            if (parts.length > 4 && !parts[4].trim().isEmpty()) {
                 infectedBodyCount = Integer.parseInt(parts[4].trim());
             }
-            if (parts.length > 5) {
+            if (parts.length > 5 && !parts[5].trim().isEmpty()) {
                 clearBaseHealth = Integer.parseInt(parts[5].trim());
             }
-            if (parts.length > 6) {
+            if (parts.length > 6 && !parts[6].trim().isEmpty()) {
                 clearBonusHealth = Integer.parseInt(parts[6].trim());
             }
-            if (parts.length > 7) {
+            if (parts.length > 7 && !parts[7].trim().isEmpty()) {
                 clearHealthRange = Integer.parseInt(parts[7].trim());
             }
-            if (parts.length > 8) {
+            if (parts.length > 8 && !parts[8].trim().isEmpty()) {
                 dropRange = Integer.parseInt(parts[8].trim());
             }
-            if (parts.length > 9) {
+            if (parts.length > 9 && !parts[9].trim().isEmpty()) {
                 dropPercent = Integer.parseInt(parts[9].trim());
             }
-            if (parts.length > 10) {
+            if (parts.length > 10 && !parts[10].trim().isEmpty()) {
                 dreamSkin = !"0".equals(parts[10].trim());
             }
-            // 第 12–14 项：感染队冻结 / 失明秒数、旁观者第二态总开关
-            if (parts.length > 11) {
+            if (parts.length > 11 && !parts[11].trim().isEmpty()) {
                 infectionFreezeSeconds = Integer.parseInt(parts[11].trim());
             }
-            if (parts.length > 12) {
+            if (parts.length > 12 && !parts[12].trim().isEmpty()) {
                 infectionBlindSeconds = Integer.parseInt(parts[12].trim());
             }
-            if (parts.length > 13) {
+            if (parts.length > 13 && !parts[13].trim().isEmpty()) {
                 solidSpectator = !"0".equals(parts[13].trim());
             }
-            if (parts.length > 14) {
+            if (parts.length > 14 && !parts[14].trim().isEmpty()) {
                 solidCloseRadius = Integer.parseInt(parts[14].trim());
             }
-            // 第 16–18 项：每次奖励个数上限、通关者/感染者轮换无敌秒数
-            if (parts.length > 15) {
+            if (parts.length > 15 && !parts[15].trim().isEmpty()) {
                 rewardGrantsMax = Integer.parseInt(parts[15].trim());
             }
-            if (parts.length > 16) {
+            if (parts.length > 16 && !parts[16].trim().isEmpty()) {
                 clearGraceSeconds = Integer.parseInt(parts[16].trim());
             }
-            if (parts.length > 17) {
+            if (parts.length > 17 && !parts[17].trim().isEmpty()) {
                 infectionGraceSeconds = Integer.parseInt(parts[17].trim());
             }
-            if (parts.length > 18) {
+            if (parts.length > 18 && !parts[18].trim().isEmpty()) {
                 dropXpPercent = Integer.parseInt(parts[18].trim());
             }
-            if (parts.length > 19) {
+            if (parts.length > 19 && !parts[19].trim().isEmpty()) {
                 tasksOn = !"0".equals(parts[19].trim());
             }
-            if (parts.length > 20) {
+            if (parts.length > 20 && !parts[20].trim().isEmpty()) {
                 bingoAutoStart = !"0".equals(parts[20].trim());
             }
-            if (parts.length > 21) {
+            if (parts.length > 21 && !parts[21].trim().isEmpty()) {
                 bingoEndWhenFirstWin = !"0".equals(parts[21].trim());
             }
-            if (parts.length > 22) {
+            if (parts.length > 22 && !parts[22].trim().isEmpty()) {
                 clearDropPercent = Integer.parseInt(parts[22].trim());
             }
-            if (parts.length > 23) {
+            if (parts.length > 23 && !parts[23].trim().isEmpty()) {
                 clearDropXpPercent = Integer.parseInt(parts[23].trim());
             }
-            if (parts.length > 24) {
+            if (parts.length > 24 && !parts[24].trim().isEmpty()) {
                 spectatorChatIsolation = !"0".equals(parts[24].trim());
             }
-            if (parts.length > 25) {
+            if (parts.length > 25 && !parts[25].trim().isEmpty()) {
                 bingoSupplyRounds = Integer.parseInt(parts[25].trim());
             }
-            if (parts.length > 26) {
+            if (parts.length > 26 && !parts[26].trim().isEmpty()) {
                 spectatorLeachOn = !"0".equals(parts[26].trim());
             }
-            if (parts.length > 27) {
+            if (parts.length > 27 && !parts[27].trim().isEmpty()) {
                 leashRadius = Integer.parseInt(parts[27].trim());
             }
             if (parts.length > 32 && !parts[32].trim().isEmpty()) {
                 hotbarPreference = !"0".equals(parts[32].trim());
             }
         } catch (NumberFormatException ignored) {
-            // 解析不了就用默认值
         }
     }
 
-    /** 打包给服务端：4 项重生冷却 + 7 项高级参数 + 3 项开局限制（顺序必须与 RelayConfig.applyRespawnCfg 一致）。 */
     private String respawnCfg() {
-        // v1.48.1：带版本前缀（服务端会剥离；旧服务端解析失败时只会回退默认值，不会崩）
-        return "#v" + com.jhjack.relay.RelayConfig.SETUP_CFG_VERSION + ","
+        return "#v" + RelayConfig.SETUP_CFG_VERSION + ","
                 + respawnBaseSeconds + "," + respawnMaxBonus + "," + respawnRangeBlocks + ","
                 + clearRespawnDelaySeconds + "," + infectedBodyCount + "," + clearBaseHealth + ","
                 + clearBonusHealth + "," + clearHealthRange + "," + dropRange + "," + dropPercent
@@ -276,19 +310,11 @@ public class RelaySetupScreen extends Screen {
                 + "," + (bingoAutoStart ? 1 : 0) + "," + (bingoEndWhenFirstWin ? 1 : 0)
                 + "," + clearDropPercent + "," + clearDropXpPercent
                 + "," + (spectatorChatIsolation ? 1 : 0)
-                // 第 26 项（v1.47.0）：Bingo 轮换补给轮数；之后的 Bingo 专属项服务端保持原值
                 + "," + bingoSupplyRounds
-                // 第 27–28 项（v1.48.0）：旁观牵引开关 / 距离（256 = 无上限）
                 + "," + (spectatorLeachOn ? 1 : 0) + "," + leashRadius
-                // 跳过第 29–32 项（Bingo 服务端专属），第 33 项 = 快捷栏偏好（v1.48.2）
                 + ",,,,," + (hotbarPreference ? 1 : 0);
     }
 
-    /**
-     * 诊断用：把界面当前持有的全部配置值拼成一行（用于排查"重开界面回退默认值"）。
-     *
-     * <p>由 {@code -Drelay.test.settingsEcho=true} 触发，在界面创建后打进日志。
-     */
     public String debugSnapshot() {
         return "mode=" + mode + " teams=" + teams + " minutes=" + minutes
                 + " infectionMinutes=" + infectionMinutes + " infectionHealth=" + infectionHealth
@@ -324,290 +350,409 @@ public class RelaySetupScreen extends Screen {
         };
     }
 
-    /**
-     * 轮换补给的物品摘要（客户端拿不到服务端已保存的清单，只显示"用指令调整"的提示）。
-     *
-     * <p>真正的物品清单在服务端 {@code bingoSupplyItemsJson}，客户端只负责轮数输入框。
-     */
     private String supplySummary() {
         return "物品用 /relay supply load|save 调整";
+    }
+
+    // ------------------------------------------------------------ 布局计算（自适应窗口尺寸）
+
+    private int sidebarWidth() {
+        return this.width < 360 ? 78 : 104;
+    }
+
+    private int outerMargin() {
+        return Math.max(8, (this.width - 470) / 2);
+    }
+
+    private int sidebarX() {
+        return outerMargin();
+    }
+
+    private int contentX() {
+        return sidebarX() + sidebarWidth() + 8;
+    }
+
+    private int contentWidth() {
+        int rightEdge = this.width - outerMargin() - 10;
+        return Math.max(170, Math.min(340, rightEdge - contentX()));
+    }
+
+    private int viewTop() {
+        return HEADER + 6;
+    }
+
+    private int viewBottom() {
+        return Math.max(viewTop() + 40, this.height - FOOTER - 6);
+    }
+
+    private int viewHeight() {
+        return Math.max(40, viewBottom() - viewTop());
     }
 
     private int maxScroll() {
         return Math.max(0, contentHeight - viewHeight());
     }
 
-    private int viewHeight() {
-        return Math.max(60, this.height - HEADER - 8);
+    private int barX() {
+        return contentX() + contentWidth() + 4;
     }
 
-    /** 分组标题（在 init 里记录位置，extractRenderState 里画出来），返回下一行的 y。 */
-    private final java.util.List<String> sectionTitles = new java.util.ArrayList<>();
-    private final java.util.List<Integer> sectionYs = new java.util.ArrayList<>();
+    private record Entry(Category category, String subSection, String keywords,
+                         java.util.function.Supplier<AbstractWidget> factory) {
+    }
 
-    private int addSection(String title, int cx, int w, int y) {
-        sectionTitles.add(title);
-        sectionYs.add(y);
-        return y + 16;
+    private List<Entry> buildEntries(int x, int w) {
+        List<Entry> list = new ArrayList<>();
+
+        // ---- 一级分类 1：基础规则 ----
+        list.add(new Entry(Category.GENERAL, "玩法模式与队列", "模式 通关 挑战 感染 bingo 队伍 数量", () ->
+                Button.builder(Component.literal("模式：" + modeName()), b -> {
+                    mode = (mode + 1) % 4;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.GENERAL, "玩法模式与队列", "挑战 队伍 数量 teams", () -> {
+            AbstractSliderButton s = new TeamsSlider(x, 0, w, ROW_H);
+            s.active = mode == 1;
+            return s;
+        }));
+        list.add(new Entry(Category.GENERAL, "回合与任务节奏", "回合 时间 分钟 通关 任务 缩放 外观 dream", () ->
+                new MinutesSlider(x, 0, w, ROW_H, 0)));
+        list.add(new Entry(Category.GENERAL, "回合与任务节奏", "任务 开关 启用 禁用", () ->
+                Button.builder(Component.literal("任务系统：" + (tasksOn ? "启用（每回合派任务）" : "禁用（不发任务）")), b -> {
+                    tasksOn = !tasksOn;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.GENERAL, "回合与任务节奏", "任务 缩放 时长", () ->
+                Button.builder(Component.literal("任务按回合时长缩放：" + (scaleTasks ? "开" : "关")), b -> {
+                    scaleTasks = !scaleTasks;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.GENERAL, "外观显示", "皮肤 dream 通关者", () ->
+                Button.builder(Component.literal("通关者皮肤显示为 Dream：" + (dreamSkin ? "是" : "否")), b -> {
+                    dreamSkin = !dreamSkin;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+
+        // ---- 一级分类 2：旁观与偏好 ----
+        list.add(new Entry(Category.SPECTATOR, "物品栏偏好与沟通", "快捷栏 偏好 物品栏 顺序 预调 e", () ->
+                Button.builder(Component.literal("快捷栏偏好（下一棒可预调物品栏）：" + (hotbarPreference ? "是" : "否")), b -> {
+                    hotbarPreference = !hotbarPreference;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.SPECTATOR, "物品栏偏好与沟通", "旁观 聊天 消息 隔离", () ->
+                Button.builder(Component.literal("旁观消息隔离：" + (spectatorChatIsolation
+                        ? "启用（仅旁观可见）"
+                        : "禁用（接力者也可见）")), b -> {
+                    spectatorChatIsolation = !spectatorChatIsolation;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.SPECTATOR, "物理碰撞与牵引", "旁观 第二态 撞墙 穿墙 实体", () ->
+                Button.builder(Component.literal("旁观者第二态（撞墙、不能穿墙）：" + (solidSpectator ? "开" : "关")), b -> {
+                    solidSpectator = !solidSpectator;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.SPECTATOR, "物理碰撞与牵引", "强制 撞墙 半径 穿墙", () ->
+                new RewardSlider(x, 0, w, ROW_H, 17)));
+        list.add(new Entry(Category.SPECTATOR, "物理碰撞与牵引", "牵引 跟随 传送 生存 开关", () ->
+                Button.builder(Component.literal("旁观玩家牵引至生存玩家：" + (spectatorLeachOn ? "是" : "否")), b -> {
+                    spectatorLeachOn = !spectatorLeachOn;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.SPECTATOR, "物理碰撞与牵引", "牵引 距离 半径 无上限", () ->
+                new RewardSlider(x, 0, w, ROW_H, 24)));
+
+        // ---- 一级分类 3：掉落与保护 ----
+        list.add(new Entry(Category.DEATH, "轮换保护", "轮换 无敌 通关者 保护", () ->
+                new RewardSlider(x, 0, w, ROW_H, 19)));
+        list.add(new Entry(Category.DEATH, "不完全死亡掉落（全模式）", "掉落 物品 百分比 通关者 阵亡", () ->
+                new RewardSlider(x, 0, w, ROW_H, 22)));
+        list.add(new Entry(Category.DEATH, "不完全死亡掉落（全模式）", "经验 损失 百分比 通关者 阵亡", () ->
+                new RewardSlider(x, 0, w, ROW_H, 23)));
+        list.add(new Entry(Category.DEATH, "不完全死亡掉落（全模式）", "重生 等待 阵亡 下一位", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 8);
+            s.active = mode == 2;
+            return s;
+        }));
+
+        // ---- 一级分类 4：感染模式 ----
+        list.add(new Entry(Category.INFECTION, "感染队基础与开局限制", "感染 回合 分钟", () -> {
+            AbstractSliderButton s = new MinutesSlider(x, 0, w, ROW_H, 1);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染队基础与开局限制", "感染 血量 生命", () -> {
+            AbstractSliderButton s = new HealthSlider(x, 0, w, ROW_H);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染队基础与开局限制", "感染 冻结 不能移动", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 15);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染队基础与开局限制", "感染 失明", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 16);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染队基础与开局限制", "感染 轮换 无敌", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 20);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "躯体与动态血量", "感染 躯体 数量", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 9);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "躯体与动态血量", "通关者 基础 血量 上限", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 10);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "躯体与动态血量", "每多 感染者 血量 加成", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 11);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "躯体与动态血量", "动态血量 判定 半径", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 12);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染者重生冷却", "重生 基础 秒数", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 5);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染者重生冷却", "重生 距离 惩罚 上限", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 6);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "感染者重生冷却", "衰减 距离 格", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 7);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "掉落与追踪装备", "800 鞘翅 烟花 追踪", () -> {
+            Button b = Button.builder(Component.literal("启用 800 格外鞘翅和烟花：" + (elytraReward ? "是" : "否")), btn -> {
+                elytraReward = !elytraReward;
+                rebuildWidgets();
+            }).bounds(x, 0, w, ROW_H).build();
+            b.active = mode == 2;
+            return b;
+        }));
+        list.add(new Entry(Category.INFECTION, "掉落与追踪装备", "感染者 掉落 判定 半径", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 13);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "掉落与追踪装备", "感染者 掉落 百分比", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 14);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.INFECTION, "掉落与追踪装备", "感染者 阵亡 经验 损失", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 21);
+            s.active = mode == 2;
+            return s;
+        }));
+
+        // ---- 一级分类 5：奖励系统 ----
+        list.add(new Entry(Category.REWARDS, "奖励触发概率与上限", "时长 奖励 概率", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 0);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.REWARDS, "奖励触发概率与上限", "随机 奖励 概率", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 1);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.REWARDS, "奖励触发概率与上限", "单次 奖励 个数 上限", () ->
+                new RewardSlider(x, 0, w, ROW_H, 18)));
+        list.add(new Entry(Category.REWARDS, "奖励时长与冷却", "时长 奖励 秒数", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 4);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.REWARDS, "奖励时长与冷却", "过期 分钟 永久", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 2);
+            s.active = mode == 2;
+            return s;
+        }));
+        list.add(new Entry(Category.REWARDS, "奖励时长与冷却", "击杀 感染者 冷却", () -> {
+            AbstractSliderButton s = new RewardSlider(x, 0, w, ROW_H, 3);
+            s.active = mode == 2;
+            return s;
+        }));
+
+        // ---- 一级分类 6：Bingo 竞速 ----
+        list.add(new Entry(Category.BINGO, "对局联动", "bingo 自动 开局 start", () ->
+                Button.builder(Component.literal("Bingo 自动开局：" + (bingoAutoStart ? "是（自动 /bingo start）" : "否（手动开局）")), b -> {
+                    bingoAutoStart = !bingoAutoStart;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.BINGO, "对局联动", "bingo 赢 结束 firstwin", () ->
+                Button.builder(Component.literal("Bingo 一旦有人赢就结束：" + (bingoEndWhenFirstWin ? "是" : "否")), b -> {
+                    bingoEndWhenFirstWin = !bingoEndWhenFirstWin;
+                    rebuildWidgets();
+                }).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.BINGO, "轮换补给（鞘翅 / 烟花）", "bingo 补给 轮数 supply 鞘翅", () ->
+                Button.builder(Component.literal("Bingo 轮换补给："
+                        + (bingoSupplyRounds <= 0 ? "关闭" : "第 " + bingoSupplyRounds + " 轮后发放")
+                        + " ｜ " + supplySummary()), b -> rebuildWidgets()).bounds(x, 0, w, ROW_H).build()));
+        list.add(new Entry(Category.BINGO, "轮换补给（鞘翅 / 烟花）", "bingo 补给 轮数 输入", () -> {
+            EditBox box = new EditBox(this.font, x, 0, w, ROW_H, Component.literal("轮数"));
+            box.setMaxLength(2);
+            box.setValue(String.valueOf(bingoSupplyRounds));
+            box.setHint(Component.literal("输入补给触发轮数：0 = 关闭"));
+            box.setResponder(text -> {
+                try {
+                    bingoSupplyRounds = Math.max(0, Math.min(99,
+                            Integer.parseInt(text.trim().isEmpty() ? "0" : text.trim())));
+                } catch (NumberFormatException ignored) {
+                }
+            });
+            return box;
+        }));
+
+        return list;
     }
 
     @Override
     protected void init() {
-        scroll = Math.max(0, Math.min(scroll, maxScroll()));
+        scrollWidgets.clear();
         sectionTitles.clear();
         sectionYs.clear();
-        int cx = this.width / 2;
-        int w = WIDTH;
-        int y = HEADER - scroll;
+        categoryRefs.clear();
 
-        y = addSection("① 基本规则", cx, w, y);
-        addRenderableWidget(Button.builder(Component.literal("模式：" + modeName()), b -> {
-            mode = (mode + 1) % 4;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
+        int sbX = sidebarX();
+        int sbW = sidebarWidth();
+        int ctX = contentX();
+        int ctW = contentWidth();
 
-        AbstractSliderButton teamSlider = new TeamsSlider(cx - w / 2, y, w, 20);
-        teamSlider.active = mode == 1;
-        addRenderableWidget(teamSlider);
-        y += ROW_H + ROW_GAP;
+        // 1) 顶部固定搜索框（始终在视野内，不随滚动裁剪）
+        int searchW = Math.min(132, Math.max(88, this.width / 4));
+        int searchX = Math.min(ctX + ctW - searchW + 14, this.width - outerMargin() - searchW);
+        searchBox = new EditBox(this.font, searchX, 14, searchW, 18, Component.literal("搜索设置"));
+        searchBox.setMaxLength(24);
+        searchBox.setValue(searchQuery);
+        searchBox.setHint(Component.literal("搜索设置..."));
+        searchBox.setResponder(q -> {
+            String next = q == null ? "" : q;
+            if (!next.equals(searchQuery)) {
+                searchQuery = next;
+                scroll = 0;
+                keepSearchFocus = true;
+                rebuildWidgets();
+            }
+        });
+        addRenderableWidget(searchBox);
+        if (keepSearchFocus) {
+            keepSearchFocus = false;
+            setFocused(searchBox);
+        }
 
-        addRenderableWidget(new MinutesSlider(cx - w / 2, y, w, 20, 0));
-        y += ROW_H + ROW_GAP;
+        // 2) 左侧一级分类按钮栏
+        int tabY = viewTop();
+        for (Category cat : Category.values()) {
+            boolean activeTab = searchQuery.isBlank() && selectedCategory == cat;
+            String title = (activeTab ? "▸ " : "  ") + cat.label;
+            Button tabBtn = Button.builder(Component.literal(title), b -> {
+                selectedCategory = cat;
+                searchQuery = "";
+                scroll = 0;
+                rebuildWidgets();
+            }).bounds(sbX, tabY, sbW, 20).build();
+            categoryRefs.add(new CategoryButtonRef(cat, sbX, tabY, sbW, 20));
+            addRenderableWidget(tabBtn);
+            tabY += 23;
+        }
 
-        AbstractSliderButton infectionSlider = new MinutesSlider(cx - w / 2, y, w, 20, 1);
-        infectionSlider.active = mode == 2;
-        addRenderableWidget(infectionSlider);
-        y += ROW_H + ROW_GAP;
+        // 3) 右侧二级分组内容区（受 scroll 影响）
+        String q = searchQuery.trim().toLowerCase(Locale.ROOT);
+        boolean searching = !q.isEmpty();
+        int y = viewTop() - scroll;
+        String lastSub = null;
+        Category lastCat = null;
 
-        AbstractSliderButton healthSlider = new HealthSlider(cx - w / 2, y, w, 20);
-        healthSlider.active = mode == 2;
-        addRenderableWidget(healthSlider);
-        y += ROW_H + ROW_GAP;
-
-        // 任务系统总开关（v1.41.9）：所有模式都能调；关掉后不派发任何任务，HUD 任务板块隐藏
-        addRenderableWidget(Button.builder(Component.literal(
-                "任务系统：" + (tasksOn ? "启用（每回合派任务）" : "禁用（不发任务）")), b -> {
-            tasksOn = !tasksOn;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
-
-        // 旁观模式消息隔离（v1.46.0）：关掉后接力者也能看到旁观者的发言
-        addRenderableWidget(Button.builder(Component.literal(
-                "旁观消息隔离：" + (spectatorChatIsolation
-                        ? "启用（旁观发言只有旁观者能看到）"
-                        : "禁用（接力者也能看到旁观发言）")), b -> {
-            spectatorChatIsolation = !spectatorChatIsolation;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
-
-        // Bingo 模式的两个开关（v1.42.0）：只在 Bingo 模式下真正起作用
-        addRenderableWidget(Button.builder(Component.literal(
-                "Bingo 自动开局：" + (bingoAutoStart ? "是（/relay bingo 时顺便 /bingo start）" : "否（自己先开 Bingo）")), b -> {
-            bingoAutoStart = !bingoAutoStart;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
-
-        addRenderableWidget(Button.builder(Component.literal(
-                "Bingo 一旦有人赢就结束：" + (bingoEndWhenFirstWin ? "是" : "否")), b -> {
-            bingoEndWhenFirstWin = !bingoEndWhenFirstWin;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
-
-        addRenderableWidget(Button.builder(Component.literal("任务按回合时长缩放：" + (scaleTasks ? "开" : "关")), b -> {
-            scaleTasks = !scaleTasks;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
-
-        // 通关队奖励（感染模式）：x% / y% / 过期分钟 / 击杀冷却分钟 / 时长奖励秒数
-        y = addSection("② 通关队奖励", cx, w, y);
-        AbstractSliderButton timeChanceSlider = new RewardSlider(cx - w / 2, y, w, 20, 0);
-        timeChanceSlider.active = mode == 2;
-        addRenderableWidget(timeChanceSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton itemChanceSlider = new RewardSlider(cx - w / 2, y, w, 20, 1);
-        itemChanceSlider.active = mode == 2;
-        addRenderableWidget(itemChanceSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton bonusSlider = new RewardSlider(cx - w / 2, y, w, 20, 4);
-        bonusSlider.active = mode == 2;
-        addRenderableWidget(bonusSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton expireSlider = new RewardSlider(cx - w / 2, y, w, 20, 2);
-        expireSlider.active = mode == 2;
-        addRenderableWidget(expireSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton cooldownSlider = new RewardSlider(cx - w / 2, y, w, 20, 3);
-        cooldownSlider.active = mode == 2;
-        addRenderableWidget(cooldownSlider);
-        y += ROW_H + ROW_GAP;
-
-        // 感染模式重生冷却（感染模式）：基础秒数 / x 上限 / x 衰减距离 / 通关者重生等待
-        y = addSection("③ 死亡与重生", cx, w, y);
-        AbstractSliderButton respawnBaseSlider = new RewardSlider(cx - w / 2, y, w, 20, 5);
-        respawnBaseSlider.active = mode == 2;
-        addRenderableWidget(respawnBaseSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton respawnMaxSlider = new RewardSlider(cx - w / 2, y, w, 20, 6);
-        respawnMaxSlider.active = mode == 2;
-        addRenderableWidget(respawnMaxSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton respawnRangeSlider = new RewardSlider(cx - w / 2, y, w, 20, 7);
-        respawnRangeSlider.active = mode == 2;
-        addRenderableWidget(respawnRangeSlider);
-        y += ROW_H + ROW_GAP;
-
-        AbstractSliderButton clearDelaySlider = new RewardSlider(cx - w / 2, y, w, 20, 8);
-        clearDelaySlider.active = mode == 2;
-        addRenderableWidget(clearDelaySlider);
-        y += ROW_H + ROW_GAP;
-
-        // 800 格以外的鞘翅 + 无限烟花：可选开关（感染模式）
-        y = addSection("④ 追踪与装备", cx, w, y);
-        addRenderableWidget(Button.builder(Component.literal(
-                        "启用 800 格外鞘翅和烟花：" + (elytraReward ? "是" : "否")), b -> {
-            elytraReward = !elytraReward;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP + 4;
-
-        // 通关者皮肤 Dream（需要客户端也装本 mod）
-        addRenderableWidget(Button.builder(Component.literal(
-                "通关者皮肤显示为 Dream：" + (dreamSkin ? "是" : "否")), b -> {
-            dreamSkin = !dreamSkin;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP + 4;
-
-        // 旁观者第二态（无法穿墙）总开关（v1.40.9；需要客户端也装本 mod）
-        addRenderableWidget(Button.builder(Component.literal(
-                "旁观者第二态（撞墙、不能穿墙）：" + (solidSpectator ? "开" : "关")), b -> {
-            solidSpectator = !solidSpectator;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP + 4;
-
-        // 旁观玩家牵引：总开关 + 距离（v1.48.0）
-        addRenderableWidget(Button.builder(Component.literal(
-                "旁观玩家牵引至生存玩家：" + (spectatorLeachOn ? "是" : "否")), b -> {
-            spectatorLeachOn = !spectatorLeachOn;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP + 4;
-
-        // 快捷栏偏好（v1.48.2）：下一棒旁观者可按 E 预调整物品栏顺序
-        addRenderableWidget(Button.builder(Component.literal(
-                "快捷栏偏好（下一棒可预调物品栏）：" + (hotbarPreference ? "是" : "否")), b -> {
-            hotbarPreference = !hotbarPreference;
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP + 4;
-
-        // 感染者与血量（进阶）：躯体数 / 动态血量上限 p,q,x / 不完全死亡不掉落 x,y
-        // 15/16 = 感染队开局冻结 / 失明秒数（v1.40.9）；17 = 旁观者撞墙半径；18/19/20 = 奖励个数与轮换无敌（v1.41.4）
-        y = addSection("⑤ 进阶（掉落 / 奖励 / 无敌）", cx, w, y);
-        for (int kind = 9; kind <= 24; kind++) {
-            AbstractSliderButton slider = new RewardSlider(cx - w / 2, y, w, 20, kind);
-            // 18（每次奖励个数）/ 19（通关者轮换无敌）/ 22、23（通关者不完全掉落，v1.44.0 四种模式都适用）
-            // 24（旁观牵引距离，v1.48.0）所有模式都能调；其余 9–17、20、21 都是感染模式专属
-            slider.active = mode == 2 || kind == 18 || kind == 19 || kind >= 22;
-            addRenderableWidget(slider);
+        for (Entry entry : buildEntries(ctX, ctW)) {
+            if (!searching && selectedCategory != Category.ALL && entry.category() != selectedCategory) {
+                continue;
+            }
+            AbstractWidget widget = entry.factory().get();
+            if (searching) {
+                String haystack = (entry.category().label + " " + entry.subSection() + " "
+                        + entry.keywords() + " " + widget.getMessage().getString()).toLowerCase(Locale.ROOT);
+                if (!haystack.contains(q)) {
+                    continue;
+                }
+            }
+            String headerText = (searching || selectedCategory == Category.ALL)
+                    ? entry.category().label + " · " + entry.subSection()
+                    : entry.subSection();
+            if (!headerText.equals(lastSub) || entry.category() != lastCat) {
+                lastSub = headerText;
+                lastCat = entry.category();
+                if (!sectionTitles.isEmpty()) {
+                    y += 4;
+                }
+                sectionTitles.add(headerText);
+                sectionYs.add(y);
+                y += 16;
+            }
+            widget.setY(y);
+            addRenderableWidget(widget);
+            scrollWidgets.add(widget);
             y += ROW_H + ROW_GAP;
         }
 
-        // Bingo 轮换补给（v1.47.0）：轮数用**输入框**直接输入数字（不是滑块）。
-        // 物品清单用 /relay supply load|save 调整，这里只显示状态。
-        addRenderableWidget(Button.builder(Component.literal(
-                "Bingo 轮换补给（轮数用下方输入框）：" + (bingoSupplyRounds <= 0 ? "当前关闭" : "当前第 "
-                        + bingoSupplyRounds + " 轮") + " ｜ " + supplySummary()), b -> {
-            rebuildWidgets();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
+        if (scrollWidgets.isEmpty()) {
+            sectionTitles.add("未找到匹配「" + searchQuery.trim() + "」的设置项");
+            sectionYs.add(y + 10);
+            y += 30;
+        }
 
-        net.minecraft.client.gui.components.EditBox supplyRoundsBox =
-                new net.minecraft.client.gui.components.EditBox(this.font,
-                        cx - w / 2, y, w, 20, Component.literal("轮数"));
-        supplyRoundsBox.setMaxLength(2);
-        supplyRoundsBox.setValue(String.valueOf(bingoSupplyRounds));
-        supplyRoundsBox.setHint(Component.literal("输入轮数：0 = 关闭"));
-        supplyRoundsBox.setResponder(text -> {
-            try {
-                bingoSupplyRounds = Math.max(0, Math.min(99,
-                        Integer.parseInt(text.trim().isEmpty() ? "0" : text.trim())));
-            } catch (NumberFormatException ignored) {
-                // 输入到一半保持原值
-            }
-        });
-        addRenderableWidget(supplyRoundsBox);
-        y += ROW_H + ROW_GAP;
-        y += 4;
+        contentHeight = Math.max(0, y + scroll - viewTop() + 6);
+        scroll = Math.max(0, Math.min(scroll, maxScroll()));
 
-        y = addSection("⑥ 操作", cx, w, y);
+        // 4) 底部固定操作栏（随时点保存/取消）
+        int footY = this.height - FOOTER + 7;
+        int btnW = Math.min(104, Math.max(70, (this.width - outerMargin() * 2 - 16) / 3));
+        int totalBtnW = btnW * 3 + 16;
+        int bx = (this.width - totalBtnW) / 2;
+
         addRenderableWidget(Button.builder(Component.literal("保存并开始"), b -> {
             send(true);
             this.onClose();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
+        }).bounds(bx, footY, btnW, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("仅保存"), b -> {
             send(false);
             this.onClose();
-        }).bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + ROW_GAP;
+        }).bounds(bx + btnW + 8, footY, btnW, 20).build());
 
         addRenderableWidget(Button.builder(Component.literal("取消"), b -> this.onClose())
-                .bounds(cx - w / 2, y, w, 20).build());
-        y += ROW_H + 10;
+                .bounds(bx + (btnW + 8) * 2, footY, btnW, 20).build());
 
-        // 说明文字放在内容流里（随滚动移动），不再与控件重叠
-        hintTop = y;
-        hintBottom = y + 10 * 3;
-        y += 10 * 3 + 6;
-
-        contentHeight = y + scroll - HEADER;
-        // 不在 init 里递归 rebuildWidgets（避免初始化期重入），只把 scroll 夹回范围内
-        scroll = Math.max(0, Math.min(scroll, maxScroll()));
         cullOffscreenWidgets();
     }
 
-    /**
-     * 把**完全滚出可视区**的控件设为不可见（v1.42.1）。
-     *
-     * <p>26.3 的新 GUI 渲染器对越界绘制极其严格：滚动后控件被摆到 y &gt; 屏幕高度时，
-     * 控件内部的裁剪会算出超出画面的矩形，直接抛
-     * {@code IllegalArgumentException: Scissor ... is out of bounds for render area} 让客户端崩溃
-     * （玩家在「接力设置」里向下滚动时必崩）。
-     *
-     * <p>把这类控件置为 {@code visible = false} 后它们根本不参与渲染，也就不会产生越界的裁剪区。
-     */
+    /** 仅裁剪右侧滚动区中完全离开视口的控件，防止 MC 26.3 Scissor 越界崩溃。 */
     private void cullOffscreenWidgets() {
         if (Boolean.getBoolean("relay.test.noCull")) {
-            return;     // 诊断用：临时关闭裁剪，复现 1.42.0 的崩溃
+            return;
         }
-        int top = HEADER;
-        int bottom = Math.max(HEADER, this.height);
-        for (var child : this.children()) {
-            if (child instanceof AbstractWidget widget) {
-                int widgetTop = widget.getY();
-                int widgetBottom = widgetTop + widget.getHeight();
-                widget.visible = widgetBottom > top && widgetTop < bottom;
-            }
+        int top = viewTop();
+        int bottom = viewBottom();
+        for (AbstractWidget widget : scrollWidgets) {
+            int widgetTop = widget.getY();
+            int widgetBottom = widgetTop + widget.getHeight();
+            widget.visible = widgetTop >= top && widgetBottom <= bottom;
         }
     }
-
-    private int hintTop;
-    private int hintBottom;
 
     private void send(boolean startNow) {
         ClientPlayNetworking.send(new RelaySetupApplyPayload(mode, teams, minutes * 60,
@@ -629,7 +774,9 @@ public class RelaySetupScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubled) {
-        if (event.button() == 0 && maxScroll() > 0 && event.x() >= barX() && event.x() <= barX() + 4) {
+        if (event.button() == 0 && maxScroll() > 0
+                && event.x() >= barX() - 2 && event.x() <= barX() + 6
+                && event.y() >= viewTop() && event.y() <= viewBottom()) {
             draggingBar = true;
             dragTo(event.y());
             return true;
@@ -653,72 +800,75 @@ public class RelaySetupScreen extends Screen {
     }
 
     private void dragTo(double mouseY) {
-        int trackTop = HEADER;
+        int trackTop = viewTop();
         int trackHeight = Math.max(20, viewHeight());
         float ratio = (float) ((mouseY - trackTop) / trackHeight);
-        scroll = Math.max(0, Math.min(maxScroll(), (int) (ratio * contentHeight)));
+        scroll = Math.max(0, Math.min(maxScroll(), (int) (ratio * maxScroll())));
         rebuildWidgets();
-    }
-
-    private int barX() {
-        return this.width / 2 + WIDTH / 2 + 8;
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        // 先画右侧区域底板 + 左侧栏底板
+        int sbX = sidebarX();
+        int sbW = sidebarWidth();
+        int ctX = contentX();
+        int ctW = contentWidth();
+        int vTop = viewTop();
+        int vBot = viewBottom();
+        int footTop = this.height - FOOTER;
+
+        graphics.fill(0, 0, this.width, HEADER, 0xEE10131A);
+        graphics.fill(0, HEADER - 1, this.width, HEADER, 0xFF3A4252);
+        graphics.fill(sbX - 3, vTop - 2, sbX + sbW + 3, vBot + 2, 0x770D1016);
+        graphics.fill(ctX - 4, vTop - 2, ctX + ctW + 4, vBot + 2, 0x660B0E14);
+        graphics.fill(0, footTop, this.width, this.height, 0xEE10131A);
+        graphics.fill(0, footTop, this.width, footTop + 1, 0xFF3A4252);
+
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-        int cx = this.width / 2;
 
-        // 不透明表头背景：挡住向上滚动时冒出来的按钮/文字，避免与表头三行重叠
-        graphics.fill(0, 0, this.width, HEADER, 0xFF101010);
-        graphics.fill(0, HEADER - 1, this.width, HEADER, 0xFF404040);
-
-        // 固定表头
-        graphics.centeredText(this.font, this.title, cx, 12, 0xFFFFD24A);
-        graphics.centeredText(this.font, Component.literal(switch (mode) {
-            case 1 -> "各队独立世界（同种子），先击败本队末影龙者获胜";
-            case 2 -> "同一世界里：感染队每 " + infectionMinutes + " 分钟轮换、无任务";
-            case 3 -> "同一世界里：队伍与胜负交给 Bingo，relay 只做每队轮换接力";
-            default -> "全员一队，轮流接力，目标是击败末影龙";
-        }), cx, 26, 0xFFAAAAAA);
-        graphics.centeredText(this.font, Component.literal("滚轮滚动 / 拖动右侧滚动条"), cx, 36, 0xFF707070);
-        // v1.48.0：两端配置串版本不一致 → 界面数值可能对应错位置，明确提示（否则看起来像"回退默认值"）
-        if (serverCfgVersion >= 0 && serverCfgVersion != com.jhjack.relay.RelayConfig.SETUP_CFG_VERSION) {
-            graphics.centeredText(this.font, Component.literal(
-                            "⚠ 服务端配置版本 v" + serverCfgVersion + " ≠ 本端 v"
-                                    + com.jhjack.relay.RelayConfig.SETUP_CFG_VERSION
-                                    + "：部分设置可能显示成默认值，请把两端 mod 更新到同一版本"),
-                    cx, 46, 0xFFFF5555);
+        // 左侧选中态彩色指示条（Jade / Malilib 分栏风）
+        for (CategoryButtonRef ref : categoryRefs) {
+            boolean activeTab = searchQuery.isBlank() && selectedCategory == ref.category();
+            if (activeTab) {
+                graphics.fill(ref.x(), ref.y() + 2, ref.x() + 3, ref.y() + ref.h() - 2, ref.category().accent);
+            }
         }
 
-        // 分组标题（金色粗体）
+        // 右侧二级分栏标题（只画在视口内的部分）
         for (int i = 0; i < sectionTitles.size(); i++) {
             int ly = sectionYs.get(i);
-            if (ly < HEADER - 12 || ly > this.height - 4) {
-                continue;   // 滚出可视区就不画
+            if (ly < vTop - 2 || ly > vBot - 12) {
+                continue;
             }
-            graphics.text(this.font, sectionTitles.get(i), cx - WIDTH / 2, ly, 0xFFFFC64A, true);
-            graphics.fill(cx - WIDTH / 2, ly + 11, cx + WIDTH / 2, ly + 12, 0x40FFC64A);
+            int accent = searchQuery.isBlank() ? selectedCategory.accent : 0xFFFFD24A;
+            graphics.fill(ctX, ly + 1, ctX + 2, ly + 10, accent);
+            graphics.text(this.font, sectionTitles.get(i), ctX + 6, ly + 1, 0xFFFFD24A, true);
+            graphics.fill(ctX, ly + 12, ctX + ctW, ly + 13, 0x44FFD24A);
         }
 
-        // 跟随滚动的说明文字（滚出可视区就不画：26.3 对越界文字同样会算出非法裁剪区）
-        if (hintTop >= HEADER - 30 && hintTop <= this.height - 4) {
-            graphics.centeredText(this.font, Component.literal("普通/通关队回合 " + minutes + " 分钟 · 感染队 "
-                    + infectionMinutes + " 分钟 / " + infectionHealth + " 血"), cx, hintTop, 0xFFFFFFFF);
-            graphics.centeredText(this.font, Component.literal("设置会写入 config/relay-survival.json"),
-                    cx, hintTop + 10, 0xFF909090);
-            graphics.centeredText(this.font, Component.literal("「保存并开始」= 保存后立刻按该模式开局"),
-                    cx, hintTop + 20, 0xFF909090);
+        // 顶部固定文字
+        graphics.text(this.font, Component.literal("接力设置 · " + modeName()),
+                sbX, 10, 0xFFFFD24A, true);
+        graphics.text(this.font, Component.literal("回合 " + minutes + "m · 感染 "
+                        + infectionMinutes + "m/" + infectionHealth + "❤ · config/relay-survival.json"),
+                sbX, 24, 0xFF9AA4B4, false);
+        if (serverCfgVersion >= 0 && serverCfgVersion != RelayConfig.SETUP_CFG_VERSION) {
+            graphics.text(this.font, Component.literal(
+                            "⚠ 服务端 v" + serverCfgVersion + " ≠ 本端 v" + RelayConfig.SETUP_CFG_VERSION),
+                    sbX, 35, 0xFFFF6666, false);
+        } else {
+            graphics.text(this.font, Component.literal("左侧切换分栏 · 右侧滚轮浏览 · 右上角可关键词检索"),
+                    sbX, 35, 0xFF6B7485, false);
         }
 
-        // 滚动条
+        // 右侧滚动条
         int max = maxScroll();
         if (max > 0) {
-            int trackTop = HEADER;
             int trackHeight = viewHeight();
-            graphics.fill(barX(), trackTop, barX() + 4, trackTop + trackHeight, 0x66000000);
-            int thumbH = Math.max(16, (int) (trackHeight * ((float) trackHeight / contentHeight)));
-            int thumbY = trackTop + (int) ((trackHeight - thumbH) * ((float) scroll / max));
+            graphics.fill(barX(), vTop, barX() + 4, vTop + trackHeight, 0x66000000);
+            int thumbH = Math.max(16, (int) (trackHeight * ((float) trackHeight / Math.max(1, contentHeight))));
+            int thumbY = vTop + (int) ((trackHeight - thumbH) * ((float) scroll / max));
             graphics.fill(barX(), thumbY, barX() + 4, thumbY + thumbH, 0xFF55FFAA);
         }
     }
@@ -792,13 +942,6 @@ public class RelaySetupScreen extends Screen {
         }
     }
 
-    /**
-     * 感染模式的数值滑块（仅感染模式生效）：
-     * kind 0 = 时长奖励概率 x%（0–100）、1 = 物品奖励概率 y%（0–100）、
-     * 2 = 过期分钟（1–30）、3 = 击杀冷却分钟（0–15）、4 = 时长奖励秒数（15–180）、
-     * 5 = 重生基础秒数（0–300）、6 = 距离惩罚 x 上限（0–300）、7 = x 衰减距离（50–1000 格）、
-     * 8 = 通关者重生等待（0–30 秒）。
-     */
     private class RewardSlider extends AbstractSliderButton {
         private final int kind;
 
@@ -842,31 +985,31 @@ public class RelaySetupScreen extends Screen {
                 case 1 -> "完成任务·随机奖励概率：" + rewardItemChance + "%";
                 case 2 -> rewardExpireMinutes >= 30
                         ? "奖励过期：永久（直到被消耗）"
-                        : "奖励未使用过期：" + rewardExpireMinutes + " 分钟（拖到最右 = 永久）";
+                        : "奖励未使用过期：" + rewardExpireMinutes + " 分钟（最右=永久）";
                 case 3 -> "击杀感染者奖励冷却：" + rewardKillCooldownMinutes + " 分钟";
                 case 4 -> "时长奖励每次：" + rewardTimeBonusSeconds + " 秒";
                 case 5 -> "感染者重生基础：" + respawnBaseSeconds + " 秒";
                 case 6 -> "重生距离惩罚上限：" + respawnMaxBonus + " 秒";
-                case 7 -> "距离惩罚衰减距离：" + respawnRangeBlocks + " 格（超过此距离不惩罚）";
+                case 7 -> "距离惩罚衰减距离：" + respawnRangeBlocks + " 格";
                 case 8 -> "通关者阵亡·下一位重生等待：" + clearRespawnDelaySeconds + " 秒";
                 case 9 -> "感染者可操纵躯体数：" + infectedBodyCount + " 具";
                 case 10 -> "通关者基础血量上限：" + clearBaseHealth;
-                case 11 -> "范围内每多 1 名感染者，血量上限 +" + clearBonusHealth;
+                case 11 -> "范围内每多 1 感染者血量 +" + clearBonusHealth;
                 case 12 -> "动态血量判定半径：" + clearHealthRange + " 格（0=关闭）";
                 case 13 -> "感染者掉落判定半径：" + dropRange + " 格（0=关闭）";
-                case 14 -> "感染者不完全死亡掉落百分比：" + dropPercent + "%";
-                case 15 -> "感染队开局冻结（不能移动）：" + infectionFreezeSeconds + " 秒";
+                case 14 -> "感染者不完全死亡掉落：" + dropPercent + "%";
+                case 15 -> "感染队开局冻结（不能动）：" + infectionFreezeSeconds + " 秒";
                 case 16 -> "感染队开局失明：" + infectionBlindSeconds + " 秒";
-                case 17 -> "旁观者强制撞墙半径：" + solidCloseRadius + " 格（0=关闭，只按镜头判断）";
-                case 18 -> "单次获得随机奖励个数：随机 1~" + rewardGrantsMax + " 个";
-                case 19 -> "通关者轮换无敌：" + clearGraceSeconds + " 秒（0=关闭，无敌期间不能打玩家）";
-                case 20 -> "感染者轮换无敌：" + infectionGraceSeconds + " 秒（0=关闭，仅感染模式）";
-                case 21 -> "感染者阵亡损失经验：" + dropXpPercent + "%（转给通关者，0=关闭）";
-                case 22 -> "通关者阵亡掉落物品：" + clearDropPercent + "%（100=原版全掉，0=不掉）";
-                case 23 -> "通关者阵亡损失经验：" + clearDropXpPercent + "%（100=原版全损，0=不损）";
+                case 17 -> "旁观者强制撞墙半径：" + solidCloseRadius + " 格（0=按镜头）";
+                case 18 -> "单次获得随机奖励个数：1~" + rewardGrantsMax + " 个";
+                case 19 -> "通关者轮换无敌：" + clearGraceSeconds + " 秒（0=关闭）";
+                case 20 -> "感染者轮换无敌：" + infectionGraceSeconds + " 秒（0=关闭）";
+                case 21 -> "感染者阵亡损失经验：" + dropXpPercent + "%（转给通关者）";
+                case 22 -> "通关者阵亡掉落物品：" + clearDropPercent + "%（100=全掉）";
+                case 23 -> "通关者阵亡损失经验：" + clearDropXpPercent + "%（100=全损）";
                 case 24 -> leashRadius >= 256
-                        ? "旁观玩家牵引距离：无上限（同维度有生存玩家就不传送）"
-                        : "旁观玩家牵引距离：" + leashRadius + " 格（拉到最右 = 无上限）";
+                        ? "旁观玩家牵引距离：无上限"
+                        : "旁观玩家牵引距离：" + leashRadius + " 格";
                 default -> "";
             }));
         }

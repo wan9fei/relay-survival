@@ -199,6 +199,19 @@ public final class RelaySupport {
                 volume, pitch);
     }
 
+    /** 在世界指定坐标播放带距离衰减的空间音效（离得越远越轻，超出原版范围听不到）。 */
+    public static void playWorldSound(ServerLevel level, Vec3 pos, net.minecraft.sounds.SoundEvent sound,
+                                      net.minecraft.sounds.SoundSource source, float volume, float pitch) {
+        if (level == null || pos == null || sound == null) {
+            return;
+        }
+        try {
+            level.playSound(null, pos.x, pos.y, pos.z, sound, source, volume, pitch);
+        } catch (Throwable t) {
+            RelayMod.LOGGER.debug("[RelaySurvival] 空间音效播放失败", t);
+        }
+    }
+
     // ------------------------------------------------------------------ 标题
 
     public static void title(ServerPlayer player, Component title, Component subtitle,
