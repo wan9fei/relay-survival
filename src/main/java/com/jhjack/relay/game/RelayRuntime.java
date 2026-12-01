@@ -1686,7 +1686,18 @@ public final class RelayRuntime {
             return;
         }
         endWarningSecond = secondsLeft;
-        for (ServerPlayer target : cueTargets()) CountdownCue.play(target, secondsLeft, "交接");
+        ServerPlayer runner = currentRunner();
+        ServerPlayer incoming = immediateNextRunner();
+        for (ServerPlayer target : cueTargets()) {
+            CountdownCue.play(target, secondsLeft, "交接");
+            boolean incomingSpectator = target.isSpectator()
+                    && (runner == null || !target.getUUID().equals(runner.getUUID()))
+                    && (bodyCount <= 1 || !isInfectionSide()
+                    || (incoming != null && target.getUUID().equals(incoming.getUUID())));
+            if (incomingSpectator) {
+                CountdownCue.showIncomingHandoverTitle(target, secondsLeft);
+            }
+        }
         if (secondsLeft == RelayConfig.get().handoverCountdownSeconds) {
             // 用"名单里的下一位"通报，避免与实际交接对象不一致
             ServerPlayer immediate = immediateNextRunner();

@@ -87,7 +87,10 @@ class BingoTeamSyncTest {
             assertEquals(String.valueOf(s), comp.getString());
             assertTrue(comp.getStyle().isBold());
             assertTrue(CountdownClock.audible(s));
+            assertEquals("距离你接力还有" + s + "秒钟",
+                    CountdownCue.handoverSubtitleComponent(s).getString());
         }
+        assertEquals(1L, CountdownCue.FIXED_SOUND_SEED);
         assertFalse(CountdownClock.audible(0));
         assertFalse(CountdownClock.audible(6));
     }

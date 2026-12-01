@@ -173,20 +173,10 @@ public final class RelaySupport {
 
     // ------------------------------------------------------------------ 音效
 
-    /** 只给某个玩家播放音效（倒计时提示音）。 */
+    /** 只给某个玩家播放音效（倒计时提示音；使用随机 seed）。 */
     public static void playSound(ServerPlayer player, net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound,
                                  float volume, float pitch) {
-        if (player == null || sound == null) {
-            return;
-        }
-        try {
-            long seed = java.util.concurrent.ThreadLocalRandom.current().nextLong();
-            player.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(
-                    sound, net.minecraft.sounds.SoundSource.MASTER,
-                    player.getX(), player.getY(), player.getZ(), volume, pitch, seed));
-        } catch (Throwable t) {
-            RelayMod.LOGGER.debug("[RelaySurvival] 音效发送失败", t);
-        }
+        playSoundSeeded(player, sound, volume, pitch, java.util.concurrent.ThreadLocalRandom.current().nextLong());
     }
 
     /** 同上，但直接收 {@link net.minecraft.sounds.SoundEvent}（有些常量不是 Holder）。 */
@@ -197,6 +187,32 @@ public final class RelaySupport {
         }
         playSound(player, net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
                 volume, pitch);
+    }
+
+    /** 以固定 seed 给某个玩家播放音效（用于多变体音效锁定同一采样与音高）。 */
+    public static void playSoundSeeded(ServerPlayer player, net.minecraft.sounds.SoundEvent sound,
+                                       float volume, float pitch, long seed) {
+        if (sound == null) {
+            return;
+        }
+        playSoundSeeded(player, net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
+                volume, pitch, seed);
+    }
+
+    /** 以固定 seed 给某个玩家播放音效（{@link net.minecraft.core.Holder} 重载）。 */
+    public static void playSoundSeeded(ServerPlayer player,
+                                       net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound,
+                                       float volume, float pitch, long seed) {
+        if (player == null || sound == null) {
+            return;
+        }
+        try {
+            player.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(
+                    sound, net.minecraft.sounds.SoundSource.MASTER,
+                    player.getX(), player.getY(), player.getZ(), volume, pitch, seed));
+        } catch (Throwable t) {
+            RelayMod.LOGGER.debug("[RelaySurvival] 音效发送失败", t);
+        }
     }
 
     /** 在世界指定坐标播放带距离衰减的空间音效（离得越远越轻，超出原版范围听不到）。 */
