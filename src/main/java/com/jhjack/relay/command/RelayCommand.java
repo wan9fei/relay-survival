@@ -258,14 +258,8 @@ public final class RelayCommand {
                         .executes(ctx -> relaySkip(ctx, null))
                         .then(Commands.argument("team",
                                         com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    builder.suggest("all");
-                                    builder.suggest("red");
-                                    builder.suggest("blue");
-                                    builder.suggest("green");
-                                    builder.suggest("yellow");
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> suggestNames(
+                                        List.of("all", "red", "blue", "green", "yellow"), builder))
                                 .executes(ctx -> relaySkip(ctx,
                                         com.mojang.brigadier.arguments.StringArgumentType
                                                 .getString(ctx, "team")))))
@@ -273,14 +267,8 @@ public final class RelayCommand {
                         .executes(ctx -> relayBack(ctx, null))
                         .then(Commands.argument("team",
                                         com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    builder.suggest("all");
-                                    builder.suggest("red");
-                                    builder.suggest("blue");
-                                    builder.suggest("green");
-                                    builder.suggest("yellow");
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> suggestNames(
+                                        List.of("all", "red", "blue", "green", "yellow"), builder))
                                 .executes(ctx -> relayBack(ctx,
                                         com.mojang.brigadier.arguments.StringArgumentType
                                                 .getString(ctx, "team")))))
@@ -329,12 +317,7 @@ public final class RelayCommand {
                                         }))))
                 .then(Commands.literal("remove")
                         .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    for (PlayerStats st : RelayGame.get().stats().values()) {
-                                        builder.suggest(st.name);
-                                    }
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> suggestQueuePlayers(builder))
                                 .executes(ctx -> {
                                     String name = com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name");
                                     if (!RelayGame.get().removeFromQueue(name)) {
@@ -347,12 +330,7 @@ public final class RelayCommand {
                 .then(Commands.literal("move")
                         .then(Commands.argument("name",
                                         com.mojang.brigadier.arguments.StringArgumentType.word())
-                                .suggests((ctx, builder) -> {
-                                    for (PlayerStats st : RelayGame.get().stats().values()) {
-                                        builder.suggest(st.name);
-                                    }
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> suggestQueuePlayers(builder))
                                 .then(Commands.literal("up").executes(ctx -> moveInQueue(ctx,
                                         com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "name"), -1)))
                                 .then(Commands.literal("down").executes(ctx -> moveInQueue(ctx,
@@ -364,27 +342,13 @@ public final class RelayCommand {
                         .then(Commands.literal("eval").executes(RelayCommand::debugEval))
                         .then(Commands.literal("taskinfo")
                                 .then(Commands.argument("id", IntegerArgumentType.integer(1, 999))
-                                        .suggests((ctx, builder) -> {
-                                            for (TaskDefinition def : RelayTasks.all()) {
-                                                builder.suggest(def.id(), Component.literal(
-                                                        "#" + def.id() + " " + def.displayName()));
-                                            }
-                                            return builder.buildFuture();
-                                        })
+                                        .suggests((ctx, builder) -> suggestTaskIds(builder))
                                         .executes(ctx -> debugTaskInfo(ctx,
                                                 IntegerArgumentType.getInteger(ctx, "id")))))
                         .then(Commands.literal("rewards").executes(RelayCommand::debugRewards))
                         .then(Commands.literal("reward")
                                 .then(Commands.argument("编号", IntegerArgumentType.integer(1, 99))
-                                        .suggests((ctx, builder) -> {
-                                            com.jhjack.relay.game.RewardDef[] all =
-                                                    com.jhjack.relay.game.RewardDef.values();
-                                            for (int i = 0; i < all.length; i++) {
-                                                builder.suggest(i + 1, Component.literal(
-                                                        "#" + (i + 1) + " " + all[i].display()));
-                                            }
-                                            return builder.buildFuture();
-                                        })
+                                        .suggests((ctx, builder) -> suggestRewardIds(builder))
                                         .executes(ctx -> {
                                             ServerPlayer player = ctx.getSource().getPlayer();
                                             if (player == null) {
@@ -489,13 +453,7 @@ public final class RelayCommand {
                                         })))
                 .then(Commands.literal("task")
                         .then(Commands.argument("id", IntegerArgumentType.integer(1, 999))
-                                .suggests((ctx, builder) -> {
-                                    for (TaskDefinition def : RelayTasks.all()) {
-                                        builder.suggest(def.id(), Component.literal(
-                                                "#" + def.id() + " " + def.displayName()));
-                                    }
-                                    return builder.buildFuture();
-                                })
+                                .suggests((ctx, builder) -> suggestTaskIds(builder))
                                 .executes(ctx -> runDebugTask(ctx,
                                         IntegerArgumentType.getInteger(ctx, "id"), -1))
                                 .then(Commands.argument("seconds",
@@ -974,37 +932,74 @@ public final class RelayCommand {
         return ok ? 1 : 0;
     }
 
+    /** 按输入前缀/子串过滤候选字符串列表（对齐原版 {@code SharedSuggestionProvider.suggest}）。 */
+    static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestNames(
+            Iterable<String> candidates,
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        return net.minecraft.commands.SharedSuggestionProvider.suggest(candidates, builder);
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestQueuePlayers(
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        return suggestNames(RelayGame.get().queuedPlayerNames(), builder);
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestTaskIds(
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        String rem = builder.getRemaining().trim();
+        for (TaskDefinition def : RelayTasks.all()) {
+            if (rem.isEmpty() || String.valueOf(def.id()).startsWith(rem)) {
+                builder.suggest(def.id(), Component.literal("#" + def.id() + " " + def.displayName()));
+            }
+        }
+        return builder.buildFuture();
+    }
+
+    private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestRewardIds(
+            com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        String rem = builder.getRemaining().trim();
+        com.jhjack.relay.game.RewardDef[] all = com.jhjack.relay.game.RewardDef.values();
+        for (int i = 0; i < all.length; i++) {
+            int id = i + 1;
+            if (rem.isEmpty() || String.valueOf(id).startsWith(rem)) {
+                builder.suggest(id, Component.literal("#" + id + " " + all[i].display()));
+            }
+        }
+        return builder.buildFuture();
+    }
+
     /** 为 {@code /relay add} / {@code /relay team} / {@code /relayjoin} 提供动态队伍补全。 */
     private static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggestTeamsWithGray(
             CommandContext<CommandSourceStack> ctx,
             com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
         RelayGame game = RelayGame.get();
         var runtimes = game.runtimes();
+        java.util.Set<String> candidates = new java.util.LinkedHashSet<>();
         if (runtimes.isEmpty()) {
-            builder.suggest("1");
-            builder.suggest("2");
-            builder.suggest("red");
-            builder.suggest("blue");
+            candidates.add("1");
+            candidates.add("2");
+            candidates.add("red");
+            candidates.add("blue");
         } else {
             for (int i = 0; i < runtimes.size(); i++) {
                 var rt = runtimes.get(i);
-                builder.suggest(String.valueOf(i + 1));
+                candidates.add(String.valueOf(i + 1));
                 if (game.isBingo() && rt.bingoTeamId() != null && !rt.bingoTeamId().isBlank()) {
-                    builder.suggest(rt.bingoTeamId());
+                    candidates.add(rt.bingoTeamId());
                     String colorKey = RelayGame.canonicalColorKey(rt.bingoTeamId());
                     if (!colorKey.isBlank()) {
-                        builder.suggest(colorKey);
+                        candidates.add(colorKey);
                     }
                 } else {
                     String colorKey = RelayGame.canonicalColorKey(rt.scoreboardTeamName());
                     if (!colorKey.isBlank()) {
-                        builder.suggest(colorKey);
+                        candidates.add(colorKey);
                     }
                 }
             }
         }
-        builder.suggest("gray");
-        return builder.buildFuture();
+        candidates.add("gray");
+        return suggestNames(candidates, builder);
     }
 
     /** 把队伍写法（1-N / red / pink / bingo_pink / 灰队…）解析成 0 基序号或 {@link RelayGame#SPECTATOR_TEAM_INDEX}；无法识别返回 -1。 */

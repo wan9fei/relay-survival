@@ -1390,6 +1390,31 @@ public final class RelayGame {
         return all;
     }
 
+    /** 当前仍在各队队列 {@code order} 中的玩家名列表（不含已被 {@code /relay remove} 移出的人）。 */
+    public List<String> queuedPlayerNames() {
+        List<String> names = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (RelayRuntime rt : runtimes) {
+            Map<UUID, PlayerStats> rtStats = rt.stats();
+            for (UUID id : rt.order()) {
+                String name = null;
+                PlayerStats st = rtStats.get(id);
+                if (st != null && st.name != null && !st.name.isBlank()) {
+                    name = st.name;
+                } else if (server != null) {
+                    ServerPlayer online = server.getPlayerList().getPlayer(id);
+                    if (online != null) {
+                        name = online.getName().getString();
+                    }
+                }
+                if (name != null && seen.add(name.toLowerCase(java.util.Locale.ROOT))) {
+                    names.add(name);
+                }
+            }
+        }
+        return names;
+    }
+
     // ================================================================= 生命周期
 
     public void attachServer(MinecraftServer server) {
